@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block body_class %}workspace-page{% if show_welcome %} has-intro{% endif %}{% endblock %}
+{% block content %}
+<a class="skip-link" href="#workspace-main">跳到主要内容</a>
+<div class="workspace-shell" data-workspace-shell>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-name">CLUBSHARE<span>社团共享物品管理</span></span></a>
+    <div class="sidebar-label">工作空间 <span>WORKSPACE</span></div>
+    <nav class="sidebar-nav" aria-label="工作台导航">
+      <a href="{% url 'dashboard' %}" class="nav-item {% if active_page == 'dashboard' %}is-active{% endif %}" {% if active_page == 'dashboard' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>我的工作台{% if active_page == "dashboard" %}<span class="nav-indicator"></span>{% endif %}</a>
+      <a href="{% url 'items' %}" class="nav-item {% if active_page == 'items' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg>社团物品库</a>
+      <a href="{% url 'booking_new' %}" class="nav-item {% if active_page == 'new' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg>新建预约</a>
+      <a href="{% url 'bookings' %}" class="nav-item {% if active_page == 'bookings' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>{% if is_manager %}审批与预约{% else %}我的预约{% endif %}</a>
+      <a href="{% url 'loans' %}" class="nav-item {% if active_page == 'loans' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>借还与逾期</a>
+      <a href="{% url 'faults' %}" class="nav-item {% if active_page == 'faults' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>异常与维修</a>
+      <a href="{% url 'notices' %}" class="nav-item {% if active_page == 'notices' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>消息中心{% if unread_count %}<span class="nav-count">{{ unread_count }}</span>{% endif %}</a>
+      <a href="{% url 'statistics' %}" class="nav-item {% if active_page == 'statistics' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>使用统计</a>
+      {% if is_manager %}
+      <a href="{% url 'fairness' %}" class="nav-item {% if active_page == 'fairness' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>公平分配</a>
+      <a href="{% url 'members' %}" class="nav-item {% if active_page == 'members' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>成员管理</a>
+      <a href="{% url 'audits' %}" class="nav-item {% if active_page == 'audits' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>操作审计</a>
+      <a href="{% url 'rules' %}" class="nav-item {% if active_page == 'rules' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>业务规则</a>
+      <a href="{% url 'tasks' %}" class="nav-item {% if active_page == 'tasks' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>通知任务</a>
+      {% endif %}
+      <a href="{% url 'account' %}" class="nav-item {% if active_page == 'account' %}is-active{% endif %}" {% if active_page == 'account' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>账号设置</a>
+    </nav>
+    <div class="sidebar-note"><span class="tiny-square"></span><p>好工具，让想法<br>向前一步。</p><span>MAKE ROOM FOR IDEAS.</span><div class="sidebar-note-grid" aria-hidden="true"></div></div>
+    <div class="sidebar-account"><span class="avatar">{{ user.name|first }}</span><div><strong>{{ user.name }}</strong><span>{{ user.get_role_display }}</span></div><form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="icon-button" aria-label="退出登录" title="退出登录"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button></form></div>
+  </aside>
+  <div class="workspace-body">
+    <header class="workspace-header"><div class="workspace-breadcrumb"><button class="icon-button mobile-menu" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开导航" data-menu-toggle><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button><span>工作空间</span><span class="breadcrumb-divider">/</span><strong>{{ page_title|default:'账号设置' }}</strong></div><div class="workspace-header-right"><span class="role-badge">{{ user.get_role_display }}</span><span class="avatar avatar-small">{{ user.name|first }}</span></div></header>
+    <main id="workspace-main" class="workspace-main" tabindex="-1">
+      {% for message in messages %}<p class="success-message {{ message.tags }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>{{ message }}</p>{% endfor %}
+      {% if user.must_change_password %}<div class="notice-box warning-box" role="status">你正在使用管理员生成的临时密码。请先在下方设置自己的新密码，再继续使用社团共享物品服务。</div>{% endif %}
+      {% block workspace_content %}{% endblock %}
+      <footer class="workspace-footer"><span>CLUBSHARE · 让每一次探索都有支持</span><span>SHARE MORE. CREATE MORE.</span></footer>
+    </main>
+  </div>
+</div>
+{% if show_welcome %}
+<div class="welcome-intro" data-welcome-intro role="dialog" aria-modal="true" aria-label="欢迎登录，正在进入工作台">
+  <div class="welcome-stage" data-welcome-stage>
+    <button class="intro-skip" type="button" data-skip-intro>跳过动画 <kbd>Esc</kbd></button>
+    <div class="welcome-word" aria-label="Welcome"><span aria-hidden="true">WELCOME</span><span class="welcome-fill" data-welcome-fill aria-hidden="true">WELCOME</span></div>
+    <div class="intro-bottom"><span class="intro-caption"><span class="tiny-square"></span> CLUBSHARE — READY FOR YOUR NEXT IDEA</span><div class="intro-progress"><span class="progress-context">身份已确认 · 欢迎回来</span><div class="progress-number" aria-hidden="true"><span data-welcome-percent>0</span><span class="percent-sign">%</span></div></div></div>
+  </div>
+  <div class="transition-grid" data-transition-grid aria-hidden="true"></div>
+  <p class="sr-only" aria-live="polite">登录成功，即将进入工作台。</p>
+</div>
+<noscript><style>.welcome-intro{display:none!important}.has-intro{overflow:auto!important}</style></noscript>
+{% endif %}
+{% endblock %}
+

@@ -1,0 +1,31 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    path("items/", views.items, name="items"),
+    path("items/new/", views.item_edit, name="item_new"),
+    path("items/<int:pk>/", views.item_detail, name="item_detail"),
+    path("items/<int:pk>/edit/", views.item_edit, name="item_edit"),
+    path("categories/", views.categories, name="categories"),
+    path("bookings/", views.bookings, name="bookings"),
+    path("bookings/new/", views.booking_new, name="booking_new"),
+    path("bookings/confirm/", views.confirm_choice, name="confirm_choice"),
+    path("bookings/<int:pk>/", views.booking_detail, name="booking_detail"),
+    path("bookings/<int:pk>/edit/", views.booking_new, name="booking_edit"),
+    path("bookings/<int:pk>/checkout/", views.checkout, name="checkout"),
+    path("loans/", views.loans, name="loans"),
+    path("loans/<int:pk>/return/", views.return_item, name="return_item"),
+    path("loans/<int:pk>/materials/", views.supplement, name="supplement"),
+    path("photos/<int:pk>/", views.photo, name="photo"),
+    path("fairness/", views.fairness, name="fairness"),
+    path("faults/", views.faults, name="faults"),
+    path("faults/new/", views.fault_new, name="fault_new"),
+    path("faults/<int:pk>/", views.fault_detail, name="fault_detail"),
+    path("notices/", views.notices, name="notices"),
+    path("members/", views.members, name="members"),
+    path("rules/", views.rules, name="rules"),
+    path("audits/", views.audits, name="audits"),
+    path("tasks/", views.tasks, name="tasks"),
+    path("statistics/", views.statistics, name="statistics"),
+    path("health/", views.health, name="health"),
+]

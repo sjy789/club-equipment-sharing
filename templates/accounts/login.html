@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}登录 · CLUBSHARE{% endblock %}
+{% block body_class %}login-page{% endblock %}
+{% block content %}
+<div class="login-layout">
+  <header class="login-header">
+    <a class="brand" href="{% url 'login' %}" aria-label="CLUBSHARE 首页">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="brand-name">CLUBSHARE<span>社团共享物品管理</span></span>
+    </a>
+    <span class="header-note">为每一次探索，做好准备。</span>
+  </header>
+  <main class="login-main">
+    <section class="login-story" aria-labelledby="story-title">
+      <p class="eyebrow"><span class="tiny-square"></span> A LITTLE SUPPORT. A BIG DISCOVERY.</p>
+      <h1 id="story-title">让好想法，<br>有<span class="accent-text">器</span>可为<span class="title-stop">。</span></h1>
+      <p class="story-description">连接社团里的每一件物品，<br>和每一个即将发生的好想法。</p>
+      <div class="story-art" aria-hidden="true">
+        <div class="art-grid"></div>
+        <span class="art-label">SHARED GOODS, INFINITE POSSIBILITIES</span>
+        <svg viewBox="0 0 400 200" class="equipment-art" fill="none">
+          <path d="M18 166h364" stroke="currentColor" stroke-width="1"/>
+          <path d="M35 150V64h142v86M27 150h158l-12 12H39l-12-12Z" fill="var(--paper)" stroke="currentColor" stroke-width="2"/>
+          <path d="M46 74h120v65H46z" fill="var(--tint)" stroke="currentColor"/>
+          <path d="m59 111 18-16 22 26 23-36 30 25M61 126h90" stroke="var(--accent)" stroke-width="2"/>
+          <path d="M218 145h112V80H218v65Z" fill="var(--paper)" stroke="currentColor" stroke-width="2"/>
+          <path d="m233 80 9-13h39l9 13" fill="var(--tint)" stroke="currentColor" stroke-width="2"/>
+          <circle cx="273" cy="112" r="24" fill="var(--tint)" stroke="currentColor" stroke-width="2"/><circle cx="273" cy="112" r="15" stroke="var(--accent)" stroke-width="2"/>
+          <path d="M305 91h12M273 145v18m-6-18-17 18m29-18 17 18" stroke="currentColor" stroke-width="2"/>
+          <path d="M348 130V94h22v36m-26 0h30v29h-30zM359 76v10m-11-16-5-5m32 5 5-5" stroke="currentColor" stroke-width="2"/>
+          <circle cx="204" cy="38" r="5" fill="var(--accent)"/><path d="M81 35v12m-6-6h12M345 42v14m-7-7h14" stroke="var(--accent)" stroke-width="2"/>
+        </svg>
+        <span class="art-coordinate">OPEN TO COMMUNITY / SHARE THE GOOD</span>
+      </div>
+    </section>
+    <section class="login-panel" aria-labelledby="login-title">
+      <div class="form-kicker">YOUR NEXT DISCOVERY STARTS HERE</div>
+      <h2 id="login-title">欢迎回来<span class="accent-text">。</span></h2>
+      <p class="form-description">登录账号，进入你的社团工作台。</p>
+      <form class="login-form" method="post" action="{% url 'authenticate' %}" data-login-form>
+        {% csrf_token %}
+        <div class="field-group">
+          <label for="username">账号 <span>ACCOUNT</span></label>
+          <div class="input-wrap"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><input id="username" name="username" value="{{ username|default:'' }}" placeholder="请输入学号或工作账号" autocomplete="username" required maxlength="150" spellcheck="false" autocapitalize="none"></div>
+        </div>
+        <div class="field-group">
+          <label for="password">密码 <span>PASSWORD</span></label>
+          <div class="input-wrap"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><input id="password" name="password" type="password" placeholder="请输入密码" autocomplete="current-password" required maxlength="4096"><button class="password-toggle" type="button" data-password-toggle aria-label="显示密码" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+        </div>
+        <div class="form-options"><label class="checkbox-label"><input type="checkbox" name="remember"><span>保持登录 7 天</span></label><button class="text-button" type="button" data-open-help>忘记密码？</button></div>
+        <p class="form-error" id="login-error" role="alert" {% if not error %}hidden{% endif %}>{{ error }}</p>
+        <button class="login-submit" type="submit"><span data-submit-label>登录工作台</span><span class="button-grid" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="spinner" aria-hidden="true"></span></button>
+        <p class="login-security"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>账号由社团管理员统一分配</p>
+      </form>
+    </section>
+  </main>
+  <footer class="login-footer"><span><span class="tiny-square"></span> CLUBSHARE · 共享设备，共创可能</span><span>DESIGNED FOR THE NEXT IDEA.</span></footer>
+</div>
+<dialog class="help-dialog" aria-labelledby="help-title"><div class="dialog-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></div><h2 id="help-title">找回你的账号</h2><p>请联系所在社团的社团管理员，核实身份后重置密码。请勿向他人提供你的密码。</p><button type="button" class="primary-button" data-close-help>知道了</button></dialog>
+{% endblock %}
+

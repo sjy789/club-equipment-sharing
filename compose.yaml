@@ -1,0 +1,57 @@
+name: clubshare
+services:
+  db:
+    image: postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: clubshare
+      POSTGRES_USER: clubshare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python tools/init_env.py first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clubshare -d clubshare"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  web:
+    build: .
+    image: clubshare:local
+    restart: unless-stopped
+    environment: &application_environment
+      DATABASE_URL: postgresql://clubshare:${POSTGRES_PASSWORD}@db:5432/clubshare
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run python tools/init_env.py first}
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-0}
+      DJANGO_SSL_REDIRECT: ${DJANGO_SSL_REDIRECT:-0}
+      DJANGO_TRUST_PROXY: ${DJANGO_TRUST_PROXY:-0}
+      HOST: 0.0.0.0
+      PORT: "8000"
+      SEED_DEMO: ${SEED_DEMO:-0}
+    ports:
+      - "${CLUB_BIND_ADDRESS:-127.0.0.1}:${CLUB_PORT:-8000}:8000"
+    volumes:
+      - private_media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/health/',headers={'Host':os.environ.get('DJANGO_ALLOWED_HOSTS','localhost').split(',')[0]}),timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  worker:
+    image: clubshare:local
+    restart: unless-stopped
+    command: ["python", "manage.py", "run_worker"]
+    environment: *application_environment
+    volumes:
+      - private_media:/app/media
+    depends_on:
+      web:
+        condition: service_healthy
+volumes:
+  postgres_data:
+  private_media:

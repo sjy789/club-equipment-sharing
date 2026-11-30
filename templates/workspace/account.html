@@ -1,0 +1,7 @@
+{% extends 'workspace/base.html' %}
+{% block title %}账号设置 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading"><div><p class="eyebrow">KEEP YOUR SPACE SECURE.</p><h1>账号设置<span class="accent-text">。</span></h1><p>妥善保管账号，为每一次探索多一份安心。</p></div></div>
+<div class="account-settings-grid"><section class="content-panel profile-panel"><div class="panel-heading"><h2>基本信息</h2></div><span class="avatar profile-avatar">{{ user.name|first }}</span><h3>{{ user.name }}</h3><dl class="profile-info"><div><dt>账号</dt><dd>{{ user.username }}</dd></div><div><dt>身份</dt><dd>{{ user.get_role_display }}</dd></div><div><dt>状态</dt><dd>正常</dd></div></dl></section><section class="content-panel password-panel"><div class="panel-heading"><h2>修改密码</h2><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></div><p class="settings-description">使用至少 12 位的密码，避免使用姓名、学号或常见密码。</p><form method="post" class="settings-form">{% csrf_token %}{% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}{% for field in form %}<div class="field-group"><label for="{{ field.id_for_label }}">{{ field.label }}</label><div class="input-wrap">{{ field }}</div>{% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}</div>{% endfor %}<button class="primary-button" type="submit">保存新密码</button></form></section></div>
+{% endblock %}
+
