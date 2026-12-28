@@ -1,0 +1,53 @@
+{% extends 'workspace/base.html' %}
+{% block title %}邀请码管理 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading"><div><p class="eyebrow">INVITATIONS</p><h1>邀请码管理<span class="accent-text">。</span></h1>
+<p>招新码适合批量邀请，注册后逐人审核。个人专属码仅供已核实的成员使用。</p></div></div>
+{% include 'accounts/_member_tabs.html' %}
+{% if code %}
+<section class="notice-box" role="status"><strong>{{ issued.label }} #{{ issued.pk }} 已生成</strong>
+  <p>邀请码只在此处显示一次，请复制并妥善发送。有效期至 {{ issued.expires_at|date:'Y-m-d H:i' }}。</p>
+  <div class="issued-code"><input readonly id="issued-code" aria-label="新邀请码" value="{{ code }}"><button type="button" class="secondary-button" data-copy-code>复制邀请码</button></div>
+  <a class="table-action" href="{% url 'invites' %}">完成并隐藏邀请码</a>
+</section>
+{% endif %}
+<details class="content-panel detail-panel" {% if not code %}open{% endif %}>
+  <summary>生成邀请码</summary>
+  <form method="post" class="business-form invitation-form" data-invitation-form>{% csrf_token %}
+    <input type="hidden" name="action" value="create">
+    <div class="signup-fields">
+      {% for field in form %}
+        <div class="form-field" data-field="{{ field.name }}">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}{% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    <p class="help-text" data-group-hint>招新码可以多人使用。姓名和学号仅在签发个人专属码时填写。</p>
+    <p class="help-text" data-personal-hint>个人专属码限用一次。姓名和学号匹配即自动通过，请核实后单独发送给本人。</p>
+    <button class="primary-button" type="submit">生成并显示邀请码</button>
+  </form>
+</details>
+<section class="content-panel table-scroll">
+  <table class="data-table">
+    <thead><tr><th>用途 / 类型</th><th>已用 / 总人数</th><th>到期时间</th><th>签发人</th><th>状态与操作</th></tr></thead>
+    <tbody>{% for invite in page %}
+      <tr><td class="breakable">#{{ invite.pk }} · {{ invite.label }}<small>{{ invite.get_kind_display }}</small>
+        {% if invite.bound_student_id %}<small>{{ invite.bound_name }} · {{ invite.bound_student_id }}</small>{% endif %}</td>
+        <td>{{ invite.uses }} / {{ invite.max_uses }}</td>
+        <td>{{ invite.expires_at|date:'Y-m-d H:i' }}</td>
+        <td>{{ invite.issuer.name }}<small>{{ invite.created_at|date:'Y-m-d H:i' }}</small></td>
+        <td><span class="status-pill {% if invite.usable %}status-normal{% endif %}">{{ invite.status }}</span>
+          {% if not invite.revoked_at and invite.uses < invite.max_uses %}
+          <div class="inline-actions">
+            <form method="post" data-confirm="旧码将立即失效。新码保留剩余名额，有效期为 7 天。确认换发？">{% csrf_token %}
+              <input type="hidden" name="id" value="{{ invite.pk }}"><button name="action" value="replace" class="secondary-button">换发</button></form>
+            {% if invite.usable %}<form method="post" data-confirm="确认停用此邀请码？已提交的注册申请仍然有效。">{% csrf_token %}
+              <input type="hidden" name="id" value="{{ invite.pk }}"><button name="action" value="revoke" class="danger-button">停用</button></form>{% endif %}
+          </div>{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="5" class="empty-cell">尚未生成邀请码。</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% include 'club/_pagination.html' %}
+{% endblock %}

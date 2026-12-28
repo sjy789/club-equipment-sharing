@@ -1,0 +1,22 @@
+{% extends 'workspace/base.html' %}
+{% block title %}交接协助 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading">
+  <div><p class="eyebrow">HANDOVER SUPPORT</p><h1>交接协助<span class="accent-text">。</span></h1>
+    <p>先核实双方情况。接手后可查看本单交接材料，结案后权限自动收回。</p></div>
+  <a class="secondary-button" href="{% url 'loans' %}?status=delegated">我接手的交接</a>
+</div>
+{% for b in page %}
+<section class="content-panel detail-panel">
+  <div class="detail-heading"><h2>{{ b.number }}</h2><span class="status-pill status-handover">{{ b.get_status_display }}</span></div>
+  <p>借用人 {{ b.owner.name }} · 物主 {{ b.lender.name }}</p>
+  <p class="prose">{{ b.assistance|default:"物主账号已停用，该单尚未安排代收。"|linebreaksbr }}</p>
+  <form method="post" class="business-form">{% csrf_token %}
+    <input type="hidden" name="booking" value="{{ b.pk }}"><input type="hidden" name="version" value="{{ b.version }}">
+    <label class="form-field">核实依据及交接安排<textarea required name="reason" maxlength="500" rows="2"></textarea></label>
+    <button class="primary-button">接手本单交接</button>
+  </form>
+</section>
+{% empty %}<p class="content-panel empty-state">暂无需要你接手的交接申请。</p>{% endfor %}
+{% include 'club/_pagination.html' %}
+{% endblock %}

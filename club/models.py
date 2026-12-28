@@ -1,5 +1,6 @@
 import uuid
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
@@ -21,6 +22,12 @@ class Rule(models.Model):
     waitlist_cooldown_minutes = models.PositiveSmallIntegerField(default=30)
     max_photos = models.PositiveSmallIntegerField(default=6)
     photo_mb = models.PositiveSmallIntegerField(default=5)
+    reward = models.PositiveSmallIntegerField("按时归还加分", default=1, validators=[MaxValueValidator(100)])
+    no_show = models.PositiveSmallIntegerField("无故爽约扣分", default=3, validators=[MaxValueValidator(100)])
+    late = models.PositiveSmallIntegerField("逾期不超过 24 小时扣分", default=5, validators=[MaxValueValidator(100)])
+    very_late = models.PositiveSmallIntegerField("逾期超过 24 小时扣分", default=10, validators=[MaxValueValidator(100)])
+    damage = models.PositiveSmallIntegerField("确认损坏扣分", default=15, validators=[MaxValueValidator(100)])
+    loss = models.PositiveSmallIntegerField("确认丢失扣分", default=30, validators=[MaxValueValidator(100)])
     version = models.PositiveIntegerField(default=1)
 
 
@@ -40,6 +47,10 @@ class Tag(models.Model):
         return self.name
 
 
+def cover_path(instance, filename):
+    return f"covers/{uuid.uuid4().hex}.jpg"
+
+
 class Item(models.Model):
     class Status(models.TextChoices):
         NORMAL = "normal", "正常"
@@ -47,11 +58,24 @@ class Item(models.Model):
         DAMAGED = "damaged", "损坏"
         REPAIR = "repair", "维修中"
         RETIRED = "retired", "停用"
+        LOST = "lost", "已丢失"
 
     class Mode(models.TextChoices):
         FULL = "full", "完整处理"
         SIMPLE = "simple", "简化处理"
 
+    # A null owner represents the club, including all pre-existing inventory.
+    owner = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name="shared_items")
+    cover = models.FileField(upload_to=cover_path, blank=True)
+    condition = models.CharField("成色与现有瑕疵", max_length=200, blank=True)
+    precautions = models.CharField("注意事项", max_length=500, blank=True)
+    reference_value = models.DecimalField("参考价值（元）", decimal_places=2, max_digits=10,
+                                          null=True, blank=True, validators=[MinValueValidator(0)])
+    max_loan_hours = models.PositiveSmallIntegerField("单次最长借用（小时）", blank=True, null=True,
+        validators=[MinValueValidator(1), MaxValueValidator(720)], help_text="留空沿用社团上限。")
+    min_trust = models.PositiveSmallIntegerField("最低信任分", blank=True, null=True,
+        validators=[MaxValueValidator(100)], help_text="可填 60 至 100，留空沿用社团门槛。")
+    favorites = models.ManyToManyField(USER, related_name="favorite_items", blank=True)
     code = models.CharField("物品编号", max_length=40, unique=True)
     name = models.CharField("物品名称", max_length=100)
     category = models.ForeignKey(Category, on_delete=models.PROTECT, verbose_name="类别")
@@ -73,7 +97,28 @@ class Item(models.Model):
         ordering = ["category_id", "code"]
 
     def __str__(self):
-        return f"{self.code} · {self.name}"
+        prefix = f"个人 · {self.owner.name}" if self.owner_id else "社团"
+        return f"{prefix} / {self.code} · {self.name}"
+
+    @property
+    def provider(self):
+        return self.owner.name if self.owner_id else "社团"
+
+
+class ItemPhoto(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="gallery")
+    image = models.FileField(upload_to=cover_path)
+
+
+class SharingWindow(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="sharing_windows")
+    series = models.PositiveSmallIntegerField(null=True)
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+
+    class Meta:
+        ordering = ["start"]
+        constraints = [models.CheckConstraint(condition=Q(end__gt=F("start")), name="sharing_window_positive")]
 
 
 class Accessory(models.Model):
@@ -90,6 +135,7 @@ class Booking(models.Model):
         PENDING = "pending", "待审批"
         WAITLISTED = "waitlisted", "候补中"
         APPROVED = "approved", "已批准"
+        HANDOVER = "handover", "待借用人收货"
         IN_USE = "in_use", "借用中"
         COMPLETED = "completed", "已完成"
         NEEDS_ADJUSTMENT = "needs_adjustment", "待调整"
@@ -98,6 +144,7 @@ class Booking(models.Model):
         EXPIRED = "expired", "已过期"
 
     owner = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="bookings")
+    lender = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name="lending_requests")
     purpose = models.CharField(max_length=300)
     notes = models.TextField(blank=True, max_length=2000)
     requirements = models.JSONField(default=list)
@@ -112,13 +159,19 @@ class Booking(models.Model):
     fingerprint = models.CharField(max_length=64)
     last_offer_at = models.DateTimeField(null=True, blank=True)
     demo_key = models.CharField(max_length=80, null=True, blank=True, unique=True)
+    received_at = models.DateTimeField(null=True, blank=True)
+    handover_issue = models.CharField(max_length=500, blank=True)
+    assistance = models.CharField(max_length=500, blank=True)
+    custodian = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="assisted_returns")
+    track_trust = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]
         constraints = [models.UniqueConstraint(
             fields=["owner", "fingerprint"],
-            condition=Q(status__in=["pending", "waitlisted", "approved", "in_use", "needs_adjustment"]),
+            condition=Q(status__in=["pending", "waitlisted", "approved", "handover", "in_use", "needs_adjustment"]),
             name="unique_active_member_demand",
         )]
 
@@ -126,9 +179,26 @@ class Booking(models.Model):
     def number(self):
         return f"CLB-{self.pk:05d}"
 
+    def __str__(self):
+        return f"{self.number} · {self.purpose[:40]} · {self.get_status_display()}"
+
+    @property
+    def display_plan(self):
+        if self.current_plan_id and self.current_plan.status == "approved":
+            return self.current_plan
+        return self.proposed_plan
+
+    @property
+    def handover_late(self):
+        return self.status == "handover" and self.current_plan_id and self.current_plan.end <= timezone.now()
+
+    @property
+    def has_loss(self):
+        return self.loans.filter(lost=True).exists()
+
     @property
     def is_overdue(self):
-        return self.status == self.Status.IN_USE and self.current_plan and self.current_plan.end < timezone.now() and self.loans.filter(returned_at__isnull=True).exists()
+        return self.status == self.Status.IN_USE and self.current_plan and self.current_plan.end < timezone.now() and self.loans.filter(returned_at=None, return_requested_at=None).exists()
 
 
 class Plan(models.Model):
@@ -209,6 +279,9 @@ class Loan(models.Model):
     item = models.ForeignKey(Item, on_delete=models.PROTECT)
     borrower = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="loans")
     checked_out_at = models.DateTimeField(default=timezone.now)
+    return_requested_at = models.DateTimeField(null=True, blank=True)
+    # returned_at closes custody for returns, void handovers and confirmed losses.
+    lost = models.BooleanField(default=False)
     returned_at = models.DateTimeField(null=True, blank=True)
     checkout_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="checkouts")
     return_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="returns", null=True)
@@ -219,11 +292,32 @@ class Loan(models.Model):
             models.CheckConstraint(condition=Q(returned_at__isnull=True) | Q(returned_at__gte=F("checked_out_at")), name="loan_return_after_checkout"),
             models.UniqueConstraint(fields=["plan", "item"], name="unique_plan_loan"),
             models.UniqueConstraint(fields=["item"], condition=Q(returned_at__isnull=True), name="one_active_physical_loan"),
+            models.CheckConstraint(condition=Q(lost=False) | Q(returned_at__isnull=False),
+                                   name="loss_closes_custody"),
         ]
 
     @property
     def is_overdue(self):
-        return not self.returned_at and self.plan.end < timezone.now()
+        return self.booking.status == "in_use" and not self.returned_at and not self.return_requested_at and self.plan.end < timezone.now()
+
+
+class TrustEntry(models.Model):
+    member = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="trust_entries")
+    actor = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    booking = models.ForeignKey(Booking, null=True, on_delete=models.PROTECT, related_name="trust_entries")
+    event_key = models.CharField(max_length=100, unique=True)
+    before = models.PositiveSmallIntegerField()
+    delta = models.SmallIntegerField()
+    score = models.PositiveSmallIntegerField(validators=[MaxValueValidator(100)])
+    reason = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+    appeal = models.CharField(max_length=500, blank=True)
+    decision = models.CharField(max_length=500, blank=True)
+    reviewer = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [models.Index(fields=["member", "-id"], name="trust_member_latest")]
 
 
 class Inspection(models.Model):

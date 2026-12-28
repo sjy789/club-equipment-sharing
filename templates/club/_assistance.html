@@ -1,0 +1,23 @@
+{% if b.lender_id %}
+<section class="notice-box">
+  <strong>个人共享 · 物主 {{ b.lender.name }}</strong>
+  {% if b.lender_id == user.pk %}<a class="table-action" href="{% url 'sharing' %}?tab=requests">查看收到的申请</a>{% endif %}
+  {% if b.status == 'handover' or b.status == 'in_use' %}
+    {% if b.custodian_id %}
+      <p>管理员 {{ b.custodian.name }} 已接手本单。请联系管理员核对实物并约定交接地点。</p>
+      {% if delegated %}<p>仅可协助本单验收或核实未交付。结案后将收回查看权限。</p>{% endif %}
+    {% elif b.assistance %}
+      <p>协助申请已提交，等待管理员接手。物主仍可继续办理交接。</p>
+    {% elif b.owner_id == user.pk %}
+      <details class="help-request"><summary>联系不上物主？申请管理员协助</summary>
+        <form method="post" class="business-form">{% csrf_token %}
+          <input type="hidden" name="version" value="{{ b.version }}">
+          <label class="form-field">说明联系情况和需要的帮助<textarea name="reason" maxlength="500" rows="2" required></textarea></label>
+          <p class="help-text">申请内容会发给管理员并通知物主。接手人可查看本单及交接照片。实际归还时仍须逐件申请和验收。</p>
+          <button class="secondary-button" name="action" value="help">申请交接协助</button>
+        </form>
+      </details>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}

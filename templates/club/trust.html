@@ -1,0 +1,69 @@
+{% extends 'workspace/base.html' %}
+{% block title %}信任分 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading"><div><p class="eyebrow">MY TRUST SCORE</p><h1>我的信任分<span class="accent-text">。</span></h1>
+<p>按借用订单结算。个人物品和社团物品使用同一份记录。</p></div></div>
+<section class="content-panel detail-panel score-summary">
+  <div><strong>{{ points }}</strong> / 100
+  <h2>{% if points < 60 %}暂停新预约{% elif points < 75 %}每单限 1 件，需人工审批{% elif points < 90 %}每单最多 3 件{% else %}正常借用{% endif %}</h2>
+  <p>初始 100 分，最低 0 分。物主可另设借用门槛。</p></div>
+  <div><h3>当前计分规则</h3>
+  <div class="score-rules">
+    <span>按时归还 <b>+{{ rules.reward }}</b></span><span>无故爽约 <b>−{{ rules.no_show }}</b></span>
+    <span>逾期 ≤ 24 小时 <b>−{{ rules.late }}</b></span><span>逾期 &gt; 24 小时 <b>−{{ rules.very_late }}</b></span>
+    <span>确认损坏 <b>−{{ rules.damage }}</b></span><span>确认丢失 <b>−{{ rules.loss }}</b></span>
+  </div></div>
+</section>
+<section class="content-panel detail-panel">
+  <h2>分数明细</h2>
+  <p class="help-text">90 分起正常借用，75–89 分每单最多 3 件，60–74 分每单限 1 件并由人工审批，低于 60 分暂停新预约。仍须遵守社团每单 {{ rules.max_items }} 件的上限。</p>
+  <p class="help-text">以整单最后一件获验收的归还申请时间判断逾期。异常归还暂不奖励。爽约、损坏和丢失经管理员核实后登记，扣分可申诉。</p>
+  {% for entry in page %}
+  <article class="plan-history">
+    <div class="detail-heading"><h3>{{ entry.reason }}</h3><strong>{{ entry.before }} → {{ entry.score }} 分</strong></div>
+    <p class="help-text">{{ entry.created_at|date:'Y-m-d H:i' }} · 实际变化 {{ entry.delta|stringformat:'+d' }} 分
+    {% if entry.booking %} · <a class="table-action" href="{% url 'booking_detail' entry.booking_id %}">{{ entry.booking.number }}</a>{% endif %}</p>
+    {% if entry.appeal %}<p>我的申诉 · {{ entry.appeal }}</p><p>{{ entry.decision|default:'等待管理员处理' }}</p>
+    {% elif entry.delta < 0 %}
+    <details><summary>对这笔扣分申诉</summary>
+      <form class="business-form" method="post">{% csrf_token %}<input type="hidden" name="entry" value="{{ entry.pk }}">
+        <label class="form-field">申诉说明<textarea name="reason" rows="2" required maxlength="450"></textarea></label>
+        <button class="secondary-button" name="action" value="appeal">提交申诉</button>
+      </form>
+    </details>{% endif %}
+  </article>
+  {% empty %}<p class="empty-copy">还没有计分记录。完成第一笔借用后，明细会显示在这里。</p>{% endfor %}
+  {% include 'club/_pagination.html' %}
+</section>
+{% if is_manager %}
+<section class="content-panel detail-panel">
+  <div class="detail-heading"><h2>待处理申诉</h2><a class="table-action" href="{% url 'rules' %}">调整计分规则</a></div>
+  {% for entry in pending %}
+  <form class="business-form plan-history" method="post">{% csrf_token %}
+    <input type="hidden" name="entry" value="{{ entry.pk }}">
+    <h3>{{ entry.member.name }} · {{ entry.delta }} 分 {% if entry.booking_id %} · {{ entry.booking.number }}{% endif %}</h3>
+    <p>扣分依据 · {{ entry.reason }}</p><p>申诉说明 · {{ entry.appeal }}</p>
+    {% if user.pk != entry.member_id %}
+    <label class="form-field">处理说明<textarea name="reason" rows="2" maxlength="450" required></textarea></label>
+    <div class="button-row"><button class="primary-button" name="action" value="restore">恢复实际扣分</button>
+    <button class="secondary-button" name="action" value="uphold">维持原判</button></div>
+    {% else %}<p>请由其他管理员处理。</p>{% endif %}
+  </form>{% empty %}<p class="help-text">暂无待处理申诉。</p>{% endfor %}
+</section>
+<section class="content-panel detail-panel">
+  <h2>管理员登记</h2><p class="help-text">请先核对借还记录和双方说明。核实丢失会结束对应物品的借用、停止催还并禁止再借。损坏与丢失合计每单只扣一次异常分。</p>
+  <form class="business-form" method="post" data-trust-entry>{% csrf_token %}
+    <input type="hidden" name="nonce" value="{{ nonce }}">
+    <div class="sharing-pair">
+      <label class="form-field">借用成员<select name="member" required><option value="">请选择成员</option>{% for m in members %}<option value="{{ m.pk }}">{{ m.name }} · {{ m.username }} · {{ m.points|default_if_none:100 }} 分</option>{% endfor %}</select></label>
+      <label class="form-field">类型<select name="kind" required><option value="">请选择类型</option><option value="no_show">核实无故爽约</option><option value="damage">核实损坏</option><option value="loss">核实丢失</option><option value="manual">人工调整</option></select></label>
+      <label class="form-field">预约编号（事件登记）<input name="booking" placeholder="CLB-00001"></label>
+      <label class="form-field">丢失物品编号（多件订单必填）<input name="codes" placeholder="使用借出时的编号，多个用逗号分隔" maxlength="1000"></label>
+      <label class="form-field">加减分（仅人工调整）<input name="delta" type="number" min="-100" max="100" placeholder="加分填正数，扣分填负数"></label>
+    </div>
+    <label class="form-field">核实依据或调整理由<textarea name="reason" rows="2" required maxlength="450"></textarea></label>
+    <button class="primary-button" name="action" value="manage">确认登记</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

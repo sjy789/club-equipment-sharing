@@ -1,0 +1,32 @@
+{% extends 'accounts/login.html' %}
+{% block title %}入社审核 · CLUBSHARE{% endblock %}
+{% block body_class %}login-page signup-page{% endblock %}
+{% block panel %}
+<div class="form-kicker">MEMBERSHIP</div>
+<h2 id="login-title">{% if user.membership == 'pending' %}等待审核{% else %}申请已驳回{% endif %}<span class="accent-text">。</span></h2>
+{% for message in messages %}<div class="notice-box" role="status">{{ message }}</div>{% endfor %}
+{% if user.membership == 'rejected' %}
+  <div class="notice-box warning-box"><strong>驳回原因</strong><p>{{ decision.reason|linebreaksbr }}</p></div>
+  <p class="form-description">修改资料后即可重新申请，无需再填邀请码。</p>
+{% else %}
+  <p class="form-description">管理员正在核对社团名册。通过后，刷新本页即可进入工作台。审核期间可以修改申请资料。</p>
+{% endif %}
+<dl class="detail-list">
+  <div><dt>登录账号</dt><dd>{{ user.username }}</dd></div>
+  <div><dt>姓名</dt><dd>{{ user.display_name }}</dd></div>
+  <div><dt>学号</dt><dd>{{ user.student_id }}</dd></div>
+  <div><dt>提交时间</dt><dd>{{ user.submitted_at|date:'Y-m-d H:i' }}</dd></div>
+</dl>
+<details class="application-edit" {% if form.errors or user.membership == 'rejected' %}open{% endif %}>
+  <summary>修改申请资料</summary>
+  <form class="business-form" method="post">{% csrf_token %}
+    <input type="hidden" name="version" value="{{ user.application_version }}">
+    {% include 'club/_fields.html' %}
+    <button class="primary-button" type="submit">{% if user.membership == 'rejected' %}重新提交申请{% else %}更新申请{% endif %}</button>
+  </form>
+</details>
+<div class="form-actions">
+  <a class="secondary-button" href="{% url 'registration_status' %}">刷新审核进度</a>
+  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="text-button">退出登录</button></form>
+</div>
+{% endblock %}

@@ -1,7 +1,42 @@
 (() => {
   'use strict';
+  document.querySelectorAll('[data-photo-preview]').forEach(container => {
+    const input = container.closest('form').elements.namedItem(container.dataset.photoPreview);
+    input.addEventListener('change', () => {
+      container.replaceChildren();
+      for (const file of [...input.files].slice(0, 5)) {
+        if (!['image/png', 'image/jpeg'].includes(file.type)) continue;
+        const preview = document.createElement('img');
+        preview.alt = file.name;
+        const url = URL.createObjectURL(file);
+        preview.onload = preview.onerror = () => URL.revokeObjectURL(url);
+        preview.src = url;
+        container.append(preview);
+      }
+    });
+  });
   document.querySelectorAll('form[data-confirm]').forEach(form => {
     form.addEventListener('submit', event => { if (!window.confirm(form.dataset.confirm)) event.preventDefault(); });
+  });
+  document.querySelectorAll('form[data-trust-entry]').forEach(form => {
+    const {kind, booking, codes, delta, member} = form.elements;
+    const update = () => {
+      const manual = kind.value === 'manual';
+      for (const [field, show] of [[booking, !manual], [codes, kind.value === 'loss'], [delta, manual]]) {
+        field.disabled = !show;
+        field.closest('label').hidden = !show;
+      }
+      booking.required = !manual;
+      delta.required = manual;
+    };
+    kind.addEventListener('change', update);
+    update();
+    form.addEventListener('submit', event => {
+      if (kind.value !== 'loss') return;
+      const subject = member.selectedOptions[0].textContent;
+      const items = codes.value.trim() || '本单唯一物品';
+      if (!window.confirm(`确认登记丢失？\n借用人 ${subject}\n预约 ${booking.value}\n物品 ${items}\n将结束对应借用、停止催还、暂停再借并按规则计分。`)) event.preventDefault();
+    });
   });
   document.querySelectorAll('[data-formset]').forEach(group => {
     const prefix = group.dataset.formset;

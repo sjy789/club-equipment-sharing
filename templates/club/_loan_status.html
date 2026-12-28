@@ -1,0 +1,8 @@
+{% if loan.lost %}<span class="status-pill status-danger">丢失已结案</span>
+{% elif loan.booking.status == 'cancelled' %}<span class="status-pill">交接已撤销</span>
+{% elif loan.returned_at %}<span class="status-pill status-completed">已归还</span>
+{% elif loan.booking.handover_late %}<span class="status-pill status-danger">交接超时</span>
+{% elif loan.booking.status == 'handover' %}<span class="status-pill status-handover">待收货</span>
+{% elif loan.return_requested_at %}<span class="status-pill status-handover">待验收</span>
+{% elif loan.is_overdue %}<span class="status-pill status-danger">逾期未还</span>
+{% else %}<span class="status-pill status-in_use">借用中</span>{% endif %}

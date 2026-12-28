@@ -34,13 +34,15 @@
       </div>
     </section>
     <section class="login-panel" aria-labelledby="login-title">
+      {% block panel %}
       <div class="form-kicker">YOUR NEXT DISCOVERY STARTS HERE</div>
       <h2 id="login-title">欢迎回来<span class="accent-text">。</span></h2>
       <p class="form-description">登录账号，进入你的社团工作台。</p>
+      {% for message in messages %}<div class="notice-box" role="status">{{ message }}</div>{% endfor %}
       <form class="login-form" method="post" action="{% url 'authenticate' %}" data-login-form>
         {% csrf_token %}
         <div class="field-group">
-          <label for="username">账号 <span>ACCOUNT</span></label>
+          <label for="username">学号或账号 <span>ACCOUNT</span></label>
           <div class="input-wrap"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><input id="username" name="username" value="{{ username|default:'' }}" placeholder="请输入学号或工作账号" autocomplete="username" required maxlength="150" spellcheck="false" autocapitalize="none"></div>
         </div>
         <div class="field-group">
@@ -50,8 +52,9 @@
         <div class="form-options"><label class="checkbox-label"><input type="checkbox" name="remember"><span>保持登录 7 天</span></label><button class="text-button" type="button" data-open-help>忘记密码？</button></div>
         <p class="form-error" id="login-error" role="alert" {% if not error %}hidden{% endif %}>{{ error }}</p>
         <button class="login-submit" type="submit"><span data-submit-label>登录工作台</span><span class="button-grid" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="spinner" aria-hidden="true"></span></button>
-        <p class="login-security"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>账号由社团管理员统一分配</p>
+        <p class="auth-switch">首次使用？ <a href="{% url 'register' %}">立即注册</a></p>
       </form>
+      {% endblock %}
     </section>
   </main>
   <footer class="login-footer"><span><span class="tiny-square"></span> CLUBSHARE · 共享设备，共创可能</span><span>DESIGNED FOR THE NEXT IDEA.</span></footer>

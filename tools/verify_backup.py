@@ -15,7 +15,7 @@ import django
 django.setup()
 from django.conf import settings
 from django.core.management import call_command
-from club.models import Item, Loan, Photo
+from club.models import Item, ItemPhoto, Loan, Photo, SharingWindow, TrustEntry
 from accounts.models import User
 import psycopg
 from psycopg import sql
@@ -28,6 +28,10 @@ call_command("backup_data", output=str(archive_path))
 binary = ROOT / ".local" / "pgsql" / "bin" / "pg_restore.exe"
 environment = {**os.environ, "PGPASSWORD": database["PASSWORD"]}
 expected = {"accounts_user": User.objects.count(), "club_item": Item.objects.count(), "club_loan": Loan.objects.count(), "club_photo": Photo.objects.count()}
+expected["club_sharingwindow"] = SharingWindow.objects.count()
+expected["club_itemphoto"] = ItemPhoto.objects.count()
+expected["club_item_favorites"] = Item.favorites.through.objects.count()
+expected["club_trustentry"] = TrustEntry.objects.count()
 connection_info = dict(host=database["HOST"], port=database["PORT"], user=database["USER"], password=database["PASSWORD"])
 with psycopg.connect(**connection_info, dbname="postgres", autocommit=True) as control:
     control.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(test_name)))
@@ -36,10 +40,13 @@ with psycopg.connect(**connection_info, dbname="postgres", autocommit=True) as c
             dump = Path(temporary) / "database.dump"
             with zipfile.ZipFile(archive_path) as archive:
                 dump.write_bytes(archive.read("database.dump"))
-                for photo in Photo.objects.all():
-                    original = photo.image.read()
-                    photo.image.close()
-                    restored = archive.read("media/" + photo.image.name)
+                images = [photo.image for photo in Photo.objects.all()]
+                images.extend(item.cover for item in Item.objects.exclude(cover=""))
+                images.extend(photo.image for photo in ItemPhoto.objects.all())
+                for image in images:
+                    with image.open("rb") as source:
+                        original = source.read()
+                    restored = archive.read("media/" + image.name)
                     assert hashlib.sha256(original).digest() == hashlib.sha256(restored).digest()
             subprocess.run([str(binary), "-h", database["HOST"], "-p", str(database["PORT"]), "-U", database["USER"],
                 "-d", test_name, "--no-owner", "--exit-on-error", str(dump)], env=environment, check=True, capture_output=True)

@@ -1,0 +1,11 @@
+<div class="button-row sharing-actions">
+  <a class="secondary-button" href="{% url 'sharing_edit' item.pk %}">编辑共享</a>
+  <form method="post" action="{% url 'sharing_toggle' item.pk %}">{% csrf_token %}
+    <input type="hidden" name="version" value="{{ item.version }}">
+    {% if item.renewal and item.status == 'normal' %}
+    <details class="renewal"><summary>重新发布</summary>
+      <p>沿用原星期和时间，共 {{ item.renewal|length }} 段。首段为 {{ item.renewal.0.start|date:"m-d H:i" }} 至 {{ item.renewal.0.end|date:"m-d H:i" }}。</p>
+      <button class="secondary-button" name="action" value="renew">按原时段重新发布</button></details>
+    {% else %}<button class="text-button">{% if item.bookable %}暂停共享{% else %}恢复共享{% endif %}</button>{% endif %}
+  </form>
+</div>

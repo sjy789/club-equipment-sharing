@@ -4,7 +4,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from accounts.models import User
-from club.services import audit
+from accounts.enrollment import check_identity
+from club.services import audit, business_transaction, BusinessError
 
 
 class Command(BaseCommand):
@@ -24,6 +25,11 @@ class Command(BaseCommand):
         except ValidationError as error:
             raise CommandError("; ".join(error.messages))
         user.set_password(password)
-        user.save()
-        audit(None, "初始化社团管理员", details={"user": user.pk})
+        with business_transaction():
+            try:
+                check_identity(User.normalize_username(user.username), None)
+            except BusinessError as error:
+                raise CommandError(str(error))
+            user.save()
+            audit(None, "初始化社团管理员", details={"user": user.pk})
         self.stdout.write("Administrator initialized. Password not printed or logged.")

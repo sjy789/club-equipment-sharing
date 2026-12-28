@@ -1,0 +1,44 @@
+<section class="content-panel detail-panel handover">
+  <div class="detail-heading"><h2>交接进度</h2><span class="status-pill">借用人信任分 {{ borrower_score }}</span></div>
+  {% if b.status == 'approved' or b.status == 'handover' or b.status == 'in_use' or b.status == 'completed' %}
+  <ol class="handover-steps">
+    <li {% if b.status != 'approved' %}class="done"{% endif %}>出借方交付</li>
+    <li {% if b.status == 'in_use' or b.status == 'completed' %}class="done"{% endif %}>借用人收货</li>
+    <li {% if b.status == 'completed' %}class="done"{% endif %}>{% if b.status == 'completed' and b.has_loss %}逐件处理并结案{% else %}逐件归还与验收{% endif %}</li>
+  </ol>
+  {% endif %}
+  {% if b.status == 'approved' and user.pk == b.owner_id %}
+    <p>交付时，请出借方核对整组物品。你可以出示交接码，也可以让对方直接打开本单。</p>
+    {% include 'club/_handover_code.html' with code_id=0 title="领用交接码" %}
+  {% elif b.status == 'handover' %}
+    {% if b.handover_late %}<p class="notice-box warning-box">约定归还时间已过，请立即核实物品去向。交接未确认期间保留实物占用，不自动扣分。没有收到实物时请反馈未收货。</p>{% endif %}
+    {% if b.handover_issue %}<p class="notice-box warning-box">借用人反馈未收货 · {{ b.handover_issue }}</p>{% endif %}
+    {% if b.owner_id == user.pk %}
+      <p>核对下方清单和照片，收到全部实物后再确认。有问题可在对应物品下报告。</p>
+      <form method="post" class="business-form" enctype="multipart/form-data">{% csrf_token %}
+        <input type="hidden" name="version" value="{{ b.version }}">
+        <details><summary>附收货说明和照片（可选）</summary>{% include 'club/_proof.html' %}</details>
+        <button class="primary-button" name="action" value="receipt">确认整组收货</button>
+      </form>
+      {% if not b.handover_issue %}
+      <details><summary>未收到物品或清单不符</summary>
+        <form method="post" class="business-form">{% csrf_token %}<input type="hidden" name="version" value="{{ b.version }}">
+          <label class="form-field">说明原因<input name="reason" maxlength="500" required></label>
+          <button class="secondary-button" name="action" value="not_received">反馈未收货</button>
+        </form>
+      </details>{% endif %}
+    {% elif b.handover_issue and handoff %}
+      <p>若已解决，请借用人继续确认收货。仅当整组物品都在你手中时，才可撤销本次交接。</p>
+      <form method="post" data-confirm="确认全部实物仍由你保管并取消预约？">{% csrf_token %}
+        <input type="hidden" name="version" value="{{ b.version }}">
+        <button class="danger-button" name="action" value="void_handover">确认未交付并取消预约</button>
+      </form>
+    {% else %}<p>已确认交付，等待借用人核对实物并确认收货。</p>{% endif %}
+  {% elif b.handover_issue %}<p>双方已确认未交付，预约已取消，未计分。</p>
+  {% elif b.status == 'in_use' %}
+    <p>{% if b.received_at %}已于 {{ b.received_at|date:'m-d H:i' }} 确认收货。{% endif %}归还时，借用人逐件发起申请，出借方收到实物后验收。</p>
+  {% elif b.status == 'completed' %}<p>{% if b.has_loss %}本单已结束，含按丢失结案的物品，逐件结果见下方。{% else %}全部实物已验收。{% endif %}{% if b.track_trust and user.pk == b.owner_id %}<a class="table-action" href="{% url 'trust' %}">查看信任分明细</a>{% endif %}</p>
+  {% elif b.status == 'cancelled' or b.status == 'expired' or b.status == 'rejected' %}<p>本次预约已结束，无需办理交接。</p>
+  {% elif b.status == 'approved' %}<p>交付时请核对借用人和实物，交付后请借用人当场确认收货。</p>
+  {% else %}<p>审批通过后，出借方办理交付，借用人核对实物并确认收货。</p>{% endif %}
+</section>

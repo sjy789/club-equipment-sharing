@@ -26,7 +26,7 @@ from accounts.services import throttle_keys
 from club import services as s
 from club.models import (Accessory, Audit, Booking, Category, Credit, Decision, FairBatch,
                         Fault, Inspection, Item, Loan, Notice, Occupancy, Photo, Plan,
-                        PlanItem, Rule, Task)
+                        PlanItem, Rule, Task, TrustEntry)
 
 tag = secrets.token_hex(4)
 password = secrets.token_urlsafe(18)
@@ -99,7 +99,7 @@ def normal(page, selected, first, last, wait=False):
 def approve(page, booking_id):
     page.goto(f"{base}/bookings/{booking_id}/")
     page.get_by_role("button", name="批准整组方案", exact=True).click()
-    expect(page.get_by_text("操作已完成。", exact=True)).to_be_visible()
+    expect(page.get_by_text("整组方案已批准，请按约定时间办理交付。", exact=True)).to_be_visible()
 
 
 def inspect(page, path, selected, returning=False, missing=False):
@@ -118,7 +118,7 @@ def cancel(page, booking_id):
     page.goto(f"{base}/bookings/{booking_id}/")
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_role("button", name="取消申请", exact=True).click()
-    expect(page.get_by_text("操作已完成。", exact=True)).to_be_visible()
+    expect(page.get_by_text("预约已取消，占用已释放。", exact=True)).to_be_visible()
 
 
 def cleanup():
@@ -133,6 +133,7 @@ def cleanup():
             if resolved.is_relative_to(Path(settings.MEDIA_ROOT).resolve()):
                 photo.image.delete(save=False)
         photos.delete()
+        TrustEntry.objects.filter(member_id__in=ids).delete()
         Inspection.objects.filter(loan__borrower_id__in=ids).delete()
         Loan.objects.filter(borrower_id__in=ids).delete()
         Fault.objects.filter(Q_reporter(ids)).delete()
@@ -181,6 +182,8 @@ try:
         b.refresh_from_db()
         check("Administrator approves entire combination", Occupancy.objects.filter(plan=b.current_plan, active=True).count() == 2)
         inspect(admin_page, f"/bookings/{booking_id}/checkout/", items[:2])
+        member_page.goto(f"{base}/bookings/{booking_id}/")
+        member_page.get_by_role("button", name="确认整组收货").click()
         b.refresh_from_db()
         check("Real multipart photos and checklists produce two physical loans", b.status == "in_use" and b.loans.count() == 2)
         first, second = list(b.loans.order_by("id"))
@@ -188,11 +191,14 @@ try:
         check("Related member can view private photo", member_context.request.get(f"{base}/photos/{photo.pk}/").status == 200)
         outsider_context, outsider_page = login(browser, other)
         check("Another member cannot download the private photo", outsider_context.request.get(f"{base}/photos/{photo.pk}/?download=1").status == 404)
+        member_page.locator(f'form:has(input[name=loan][value="{first.pk}"]) button[value=request_return]').click()
         inspect(admin_page, f"/loans/{first.pk}/return/", [items[0]], returning=True, missing=True)
         b.refresh_from_db()
         check("Partial return leaves remaining item actually borrowed", b.status == "in_use" and b.loans.filter(returned_at__isnull=True).count() == 1)
         items[0].refresh_from_db()
         check("Missing accessory automatically enters check state", items[0].status == "check")
+        member_page.reload()
+        member_page.locator(f'form:has(input[name=loan][value="{second.pk}"]) button[value=request_return]').click()
         inspect(admin_page, f"/loans/{second.pk}/return/", [items[1]], returning=True)
         b.refresh_from_db()
         check("Entire booking completes only after all main items return", b.status == "completed")

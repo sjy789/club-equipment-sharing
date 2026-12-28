@@ -1,0 +1,39 @@
+.auth-switch { margin-top: 20px; text-align: center; font-size: 14px; color: var(--muted); }
+.auth-switch a, .agreement summary, .application-edit summary, .bind-student summary { color: #15788a; cursor: pointer; }
+.auth-switch a { font-weight: 600; padding: 6px; }
+.signup-page .login-main { grid-template-columns: 1fr 1.15fr; gap: clamp(42px,6vw,94px); padding-block: 34px; }
+.signup-page .login-panel { max-width: 540px; min-width: 0; }
+.signup-page .login-header { min-height: 90px; }
+.signup-page .login-footer { min-height: 58px; }
+.signup-form { margin-top: 24px; }
+.signup-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 18px; }
+.signup-fields .wide-field { grid-column: 1/-1; }
+.signup-fields .field-group { margin-bottom: 16px; min-width: 0; }
+.signup-fields .field-group > label { margin-bottom: 6px; }
+.signup-fields .input-wrap { min-height: 44px; }
+.signup-fields .input-wrap input { padding: 12px; }
+.signup-form .login-submit, .invitation-form .primary-button { margin-top: 18px; }
+.signup-form .checkbox-label, .agreement, .application-edit { font-size: 14px; line-height: 1.7; }
+.signup-form .checkbox-label input { flex-shrink: 0; }
+.agreement { margin: 0 0 12px; }
+.agreement p { color: #55747e; font-size: 13px; padding: 5px 0; }
+.application-edit .business-form { padding: 15px 0; }
+.invitation-form .form-field[hidden] { display: none; }
+.issued-code { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; }
+.issued-code input, .bind-student input { border: 1px solid var(--line); background: #fff; padding: 10px; border-radius: 4px; min-width: 0; max-width: 100%; }
+.issued-code input { color: #185968; width: 340px; font: 16px Consolas, monospace; }
+.bind-student { font-size: 13px; margin-top: 8px; }
+.bind-student input { width: 140px; }
+.signup-page .notice-box, .admission-card, .signup-form .field-error { overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .signup-page .login-main { display: block; max-width: 520px; }
+  .signup-page .login-panel { margin-top: 0; }
+  .signup-page .login-story { display: none; }
+  .signup-page .login-header { min-height: 75px; }
+}
+@media (max-width: 560px) {
+  .signup-fields { grid-template-columns: minmax(0,1fr); }
+  .signup-page .login-main { padding-top: 24px; }
+  .signup-page .input-wrap input, .signup-page .business-form input { font-size: 16px; }
+  .issued-code input { font-size: 13px; }
+}

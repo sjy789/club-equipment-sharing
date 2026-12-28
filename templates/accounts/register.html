@@ -1,0 +1,36 @@
+{% extends 'accounts/login.html' %}
+{% block title %}加入社团 · CLUBSHARE{% endblock %}
+{% block body_class %}login-page signup-page{% endblock %}
+{% block panel %}
+<div class="form-kicker">JOIN CLUBSHARE</div>
+<h2 id="login-title">注册成员账号<span class="accent-text">。</span></h2>
+<p class="form-description">请向社团管理员领取邀请码。招新注册需审核，专属邀请核对通过后即可使用。</p>
+{% if limited %}<div class="notice-box error-box" role="alert">{{ limited }}</div>{% endif %}
+<form class="signup-form" method="post" action="{% url 'register' %}">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="notice-box error-box" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="signup-fields">
+    {% for field in form %}
+    {% if field.name != 'agree' %}
+      <div class="field-group {% if field.name == 'invite_code' %}wide-field{% endif %}">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        <div class="input-wrap">{{ field }}
+        {% if field.name == 'password1' or field.name == 'password2' %}<button class="password-toggle" type="button" data-password-toggle aria-label="显示密码" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>{% endif %}
+        </div>
+        {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
+      </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% if form.errors %}<p class="field-error">请修正以上信息，并重新填写邀请码和密码。</p>{% endif %}
+  <details class="agreement">
+    <summary>查看社团共享与借用规则</summary>
+    <p>请如实填写姓名和学号，妥善保管账号和邀请码。姓名会在共享和借用时展示，学号及联系邮箱供本人和管理员核对。请勿把学号作为公开显示的姓名。</p>
+    <p>只发布本人有权出借的物品，遵守约定的共享时间和交接地点。借用时爱护物品，按时归还，发现异常及时报告。系统会记录审核和借还操作。</p>
+  </details>
+  <label class="checkbox-label">{{ form.agree }}{{ form.agree.label }}</label>
+  {% if form.agree.errors %}<div class="field-error" role="alert">{{ form.agree.errors }}</div>{% endif %}
+  <button class="login-submit" type="submit">注册账号</button>
+</form>
+<p class="auth-switch">已有账号？ <a href="{% url 'login' %}">返回登录</a></p>
+{% endblock %}

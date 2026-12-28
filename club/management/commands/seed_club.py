@@ -93,10 +93,14 @@ class Command(BaseCommand):
                     checks[str(item.pk)] = {"confirmed": True, "checklist": [{"quantity": a.quantity, "condition": "good"} for a in item.accessories.all()],
                         "photos": [demo_photo(code)] if item.inspection_mode == "full" else []}
                 with patch("club.services.clock", return_value=start + timedelta(minutes=5)):
-                    s.checkout(admin, b.pk, b.version, checks)
+                    b.track_trust = False
+                    b.save(update_fields=["track_trust"])
+                    b = s.checkout(admin, b.pk, b.version, checks)
+                    b = s.confirm_receipt(owner, b.pk, b.version)
                 if mode == "completed":
                     for loan in b.loans.all():
                         with patch("club.services.clock", return_value=end - timedelta(minutes=5)):
+                            s.request_return(owner, loan.pk)
                             s.return_item(admin, loan.pk, {"confirmed": True, "state": "normal", "checklist": [{"quantity": a["quantity"], "condition": "good"} for a in loan.snapshot["accessories"]], "photos": [demo_photo(loan.item.code)]})
             b.demo_key = key
             b.save(update_fields=["demo_key"])

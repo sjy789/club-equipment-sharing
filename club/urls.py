@@ -1,8 +1,19 @@
 from django.urls import path
-from . import views
+from . import views, feature_views
 
 urlpatterns = [
+    path("trust/", feature_views.trust_page, name="trust"),
+    path("items/<int:pk>/gallery/<int:photo_id>/", feature_views.gallery, name="gallery"),
+    path("items/<int:pk>/favorite/", feature_views.favorite, name="favorite"),
+    path("items/<int:pk>/qr.png", feature_views.item_qr, name="item_qr"),
+    path("bookings/<int:pk>/code/<int:loan_id>.png", feature_views.handover_qr, name="handover_qr"),
+    path("handover/<str:token>/", feature_views.handover_scan, name="handover_scan"),
     path("items/", views.items, name="items"),
+    path("sharing/", views.sharing, name="sharing"),
+    path("sharing/new/", views.sharing_edit, name="sharing_new"),
+    path("sharing/<int:pk>/edit/", views.sharing_edit, name="sharing_edit"),
+    path("sharing/<int:pk>/toggle/", views.sharing_toggle, name="sharing_toggle"),
+    path("items/<int:pk>/cover/", views.item_cover, name="item_cover"),
     path("items/new/", views.item_edit, name="item_new"),
     path("items/<int:pk>/", views.item_detail, name="item_detail"),
     path("items/<int:pk>/edit/", views.item_edit, name="item_edit"),

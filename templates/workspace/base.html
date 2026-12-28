@@ -8,16 +8,18 @@
     <div class="sidebar-label">工作空间 <span>WORKSPACE</span></div>
     <nav class="sidebar-nav" aria-label="工作台导航">
       <a href="{% url 'dashboard' %}" class="nav-item {% if active_page == 'dashboard' %}is-active{% endif %}" {% if active_page == 'dashboard' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>我的工作台{% if active_page == "dashboard" %}<span class="nav-indicator"></span>{% endif %}</a>
-      <a href="{% url 'items' %}" class="nav-item {% if active_page == 'items' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg>社团物品库</a>
+      <a href="{% url 'items' %}" class="nav-item {% if active_page == 'items' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg>共享物品库</a>
+      <a href="{% url 'sharing' %}" class="nav-item {% if active_page == 'sharing' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>我的共享{% if lending_pending %}<span class="nav-count">{{ lending_pending }}</span>{% endif %}</a>
       <a href="{% url 'booking_new' %}" class="nav-item {% if active_page == 'new' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg>新建预约</a>
       <a href="{% url 'bookings' %}" class="nav-item {% if active_page == 'bookings' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>{% if is_manager %}审批与预约{% else %}我的预约{% endif %}</a>
+      <a href="{% url 'trust' %}" class="nav-item {% if active_page == 'trust' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>信任分</a>
       <a href="{% url 'loans' %}" class="nav-item {% if active_page == 'loans' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>借还与逾期</a>
       <a href="{% url 'faults' %}" class="nav-item {% if active_page == 'faults' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>异常与维修</a>
       <a href="{% url 'notices' %}" class="nav-item {% if active_page == 'notices' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>消息中心{% if unread_count %}<span class="nav-count">{{ unread_count }}</span>{% endif %}</a>
       <a href="{% url 'statistics' %}" class="nav-item {% if active_page == 'statistics' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>使用统计</a>
       {% if is_manager %}
       <a href="{% url 'fairness' %}" class="nav-item {% if active_page == 'fairness' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>公平分配</a>
-      <a href="{% url 'members' %}" class="nav-item {% if active_page == 'members' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>成员管理</a>
+      <a href="{% url 'members' %}" class="nav-item {% if active_page == 'members' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>成员管理{% if pending_registrations %}<span class="nav-count">{{ pending_registrations }}</span>{% endif %}</a>
       <a href="{% url 'audits' %}" class="nav-item {% if active_page == 'audits' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>操作审计</a>
       <a href="{% url 'rules' %}" class="nav-item {% if active_page == 'rules' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>业务规则</a>
       <a href="{% url 'tasks' %}" class="nav-item {% if active_page == 'tasks' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>通知任务</a>

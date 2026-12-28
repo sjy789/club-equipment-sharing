@@ -1,0 +1,37 @@
+<div class="item-grid">
+{% for item in page %}
+<article class="item-card">
+  <a class="item-visual category-{{ item.category.code }}" href="{% url 'item_detail' item.pk %}">
+    {% if item.cover %}<img class="item-cover" src="{% url 'item_cover' item.pk %}" alt="{{ item.name }}" loading="lazy">
+    {% else %}<span>{{ item.category.name }}</span><svg class="item-symbol" aria-hidden="true"><use href="#i-box"/></svg><b>{{ item.code }}</b>{% endif %}
+  </a>
+  <div class="item-card-body">
+    <div class="item-meta">
+      {% if item.owner_id %}<span class="personal-mark">个人共享 · {% if item.owner_id == user.pk %}我{% else %}{{ item.provider }}{% endif %}</span>{% else %}<span>社团物品 · {{ item.category.name }}</span>{% endif %}
+      {% if item.status == 'lost' %}<span class="status-pill status-lost">已丢失</span>
+      {% elif not item.bookable %}<span class="status-pill">已暂停</span>
+      {% elif item.owner_id and not item.upcoming and item.status == 'normal' %}<span class="status-pill">时段已结束</span>
+      {% elif item.owner_id and not item.open_windows and item.status == 'normal' %}<span class="status-pill">尚未开放</span>
+      {% else %}<span class="status-pill status-{{ item.status }}">{{ item.get_status_display }}</span>{% endif %}
+    </div>
+    <h2><a href="{% url 'item_detail' item.pk %}">{{ item.name }}</a></h2>
+    <p>{{ item.brand }} {{ item.model }} {% if item.condition %} · {{ item.condition|truncatechars:24 }}{% endif %}</p>
+    {% if item.min_trust or item.max_loan_hours %}<div class="tag-list">{% if item.min_trust %}<span>信任分 ≥ {{ item.min_trust }}</span>{% endif %}{% if item.max_loan_hours %}<span>最长 {{ item.max_loan_hours }} 小时</span>{% endif %}</div>{% endif %}
+    {% if item.owner_id and item.bookable %}{% with w=item.upcoming.0 %}
+      {% if w %}<p class="period-label">共享时段<br>{{ w.start|date:'m-d H:i' }} 至 {{ w.end|date:'m-d H:i' }}{% if item.upcoming|length > 1 %} 等 {{ item.upcoming|length }} 段{% endif %}</p>
+      {% else %}<p>暂无后续共享时段</p>{% endif %}
+    {% endwith %}{% endif %}
+    <div class="tag-list">{% for tag in item.tags.all %}<span>{{ tag.name }}</span>{% endfor %}</div>
+    <div class="item-card-bottom"><span>{{ item.location }}</span><a href="{% url 'item_detail' item.pk %}">详情与时间表</a></div>
+    {% if item.target_available == True %}<p class="availability good-text">目标时段可预约</p>{% elif item.target_available == False %}<p class="availability danger-text">目标时段不可预约，可查看其他方案</p>{% endif %}
+    {% if mine %}{% include 'club/_sharing_actions.html' %}{% else %}{% include 'club/_favorite.html' with catalog=True %}{% endif %}
+  </div>
+</article>
+{% empty %}
+<div class="empty-state content-panel">
+  {% if mine %}<h2>还没有发布个人物品</h2><p>选择一件愿意出借的物品，设置交接地点和共享时段。</p>
+  <a class="secondary-button" href="{% url 'sharing_new' %}">发布第一件物品</a>
+  {% else %}<h2>暂未找到符合条件的物品</h2><p>试试修改搜索词或筛选条件。</p>{% endif %}
+</div>
+{% endfor %}
+</div>

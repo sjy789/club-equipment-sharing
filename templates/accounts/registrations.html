@@ -1,0 +1,39 @@
+{% extends 'workspace/base.html' %}
+{% block title %}注册审核 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading"><div><p class="eyebrow">MEMBERSHIP</p>
+<h1>{% if history %}审核记录{% else %}注册审核{% endif %}<span class="accent-text">。</span></h1>
+<p>请对照社团名册核实身份。审核通过后成员可以借用和发布物品。</p></div></div>
+{% include 'accounts/_member_tabs.html' %}
+<form class="filter-bar" method="get">
+  {% if history %}<input type="hidden" name="tab" value="history">{% endif %}
+  <label>搜索申请人<input name="q" value="{{ request.GET.q }}" placeholder="姓名、学号或账号"></label><button class="primary-button">搜索</button>
+</form>
+{% if history %}
+<section class="content-panel table-scroll">
+<table class="data-table">
+  <thead><tr><th>成员 / 账号</th><th>结果</th><th>审核人</th><th>审核时间</th><th>说明</th></tr></thead>
+  <tbody>{% for entry in page %}
+    <tr><td>{{ entry.submitted_name }} · {{ entry.submitted_student_id }}<small>{{ entry.applicant.username }}</small></td>
+      <td>{{ entry.approved|yesno:'已通过,已驳回' }}<small>申请版本 {{ entry.version }}</small></td>
+      <td>{{ entry.reviewer.name }}{% if entry.automatic %}<small>专属码签发人</small>{% endif %}</td>
+      <td>{{ entry.created_at|date:'Y-m-d H:i' }}</td><td class="breakable">{{ entry.reason|default:'—' }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="empty-cell">暂无审核记录。</td></tr>{% endfor %}</tbody>
+</table>
+</section>
+{% else %}
+{% for member in page %}
+<section class="content-panel detail-panel admission-card">
+  <div class="detail-heading"><h2>{{ member.display_name }} · {{ member.student_id }}</h2><span>{{ member.submitted_at|date:'Y-m-d H:i' }} 提交 · 第 {{ member.application_version }} 版</span></div>
+  <p class="prose">登录账号 {{ member.username }} · 邀请来源 {{ member.invitation.label }} #{{ member.invitation_id }}</p>
+  <p class="prose">联系邮箱 {{ member.email|default:'未填写' }}{% if member.email %}（未验证）{% endif %}</p>
+  <form method="post" class="business-form">{% csrf_token %}
+    <input type="hidden" name="id" value="{{ member.pk }}"><input type="hidden" name="version" value="{{ member.application_version }}">
+    <label class="form-field">审核意见<textarea name="reason" rows="2" maxlength="300" placeholder="驳回时必填，驳回原因会显示给申请人"></textarea></label>
+    <div class="button-row"><button class="primary-button" name="action" value="approve">通过申请</button><button class="danger-button" name="action" value="reject">驳回申请</button></div>
+  </form>
+</section>
+{% empty %}<div class="content-panel empty-state"><h2>暂无待审核申请</h2><p>使用招新邀请码注册的成员会出现在这里。</p></div>{% endfor %}
+{% endif %}
+{% include 'club/_pagination.html' %}
+{% endblock %}

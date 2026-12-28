@@ -70,7 +70,8 @@ class FixtureMixin:
 
     def checkout(self, b):
         self.now = b.current_plan.start + timedelta(minutes=5)
-        return s.checkout(self.admin, b.pk, b.version, {str(i.pk): self.payload(s.snapshot_item(i)) for i in s.plan_items(b.current_plan)})
+        b = s.checkout(self.admin, b.pk, b.version, {str(i.pk): self.payload(s.snapshot_item(i)) for i in s.plan_items(b.current_plan)})
+        return s.confirm_receipt(b.owner, b.pk, b.version)
 
 
 class ClubBusinessTests(FixtureMixin, TestCase):
@@ -261,11 +262,13 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         self.assertEqual(b.loans.count(), 2)
         first, second = list(b.loans.order_by("id"))
         self.now += timedelta(minutes=20)
+        s.request_return(first.borrower, first.pk)
         s.return_item(self.admin, first.pk, self.payload(first.snapshot))
         s.return_item(self.admin, first.pk, {})
         b.refresh_from_db()
         self.assertEqual(b.status, "in_use")
         self.assertTrue(Loan.objects.filter(pk=second.pk, returned_at__isnull=True).exists())
+        s.request_return(second.borrower, second.pk)
         s.return_item(self.admin, second.pk, self.payload(second.snapshot))
         b.refresh_from_db()
         self.assertEqual(b.status, "completed")
@@ -285,6 +288,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         Accessory.objects.filter(item=self.item).update(quantity=99)
         self.assertEqual(loan.snapshot["accessories"][0]["quantity"], 2)
         self.now += timedelta(minutes=30)
+        s.request_return(loan.borrower, loan.pk)
         s.return_item(self.admin, loan.pk, self.payload(loan.snapshot))
         self.assertEqual(loan.inspections.get(phase="in").checklist[0]["quantity"], 2)
 
@@ -295,6 +299,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         loan = first.loans.get()
         payload = self.payload(loan.snapshot)
         payload["checklist"][0] = {"quantity": 0, "condition": "missing"}
+        s.request_return(loan.borrower, loan.pk)
         s.return_item(self.admin, loan.pk, payload)
         self.item.refresh_from_db()
         future.refresh_from_db()
@@ -370,6 +375,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         loan = b.loans.get()
         self.now = self.end - timedelta(minutes=10)
         schedule()
+        s.request_return(loan.borrower, loan.pk)
         s.return_item(self.admin, loan.pk, self.payload(loan.snapshot))
         process_jobs()
         self.assertFalse(Notice.objects.filter(event_key__startswith="due:").exists())
@@ -547,3 +553,24 @@ class PostgresConcurrencyTests(FixtureMixin, TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(work, [1, 2]))
         self.assertEqual(Notice.objects.filter(event_key=f"approved:{b.current_plan_id}").count(), 1)
+
+    def test_parallel_acceptance_only_settles_once(self):
+        b = self.checkout(self.approved(items=[self.ball]))
+        loan = b.loans.get()
+        self.now = self.end + timedelta(minutes=30)
+        s.request_return(self.member, loan.pk)
+        barrier = Barrier(2)
+
+        def work(_):
+            close_old_connections()
+            try:
+                actor = User.objects.get(pk=self.admin.pk)
+                barrier.wait(timeout=10)
+                s.return_item(actor, loan.pk, {"confirmed": True})
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(work, range(2)))
+        self.assertEqual(loan.inspections.filter(phase="in").count(), 1)
+        self.assertEqual(b.trust_entries.get().score, 95)

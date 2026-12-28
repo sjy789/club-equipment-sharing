@@ -19,18 +19,32 @@ flowchart LR
 | 模型组 | 职责 |
 | --- | --- |
 | User、LoginThrottle、AuthEvent | 身份、限流、登录审计 |
-| Category、Tag、Item、Accessory | 类别、规格、独立实物、替代关系、附件模板 |
-| Booking | 用途、硬条件、数量、窗口、时长、排队时间、版本 |
+| Invitation、RegistrationReview | 邀请码摘要、有效期、名额与绑定信息，按申请版本保存审核决定和身份快照 |
+| Category、Tag、Item、Accessory、SharingWindow | 类别、规格、实物、替代、附件和共享时段。Item.owner 为空表示社团物品 |
+| Booking | owner 表示借用人，lender 表示选定方案的个人出借人。另记录用途、硬条件、数量、窗口、时长、排队时间和版本 |
 | Plan、PlanItem | 选定设备和时间、规则版本、历史物品快照 |
 | Occupancy | 正式计划占用，区别于实际借出 |
 | Decision、Credit、FairBatch | 审批依据、分类周指标、批次快照 |
 | Loan、Inspection、Photo | 逐件实物借还、检查快照、材料与私有照片 |
+| TrustEntry | 每次记账的前后分数、实际变化、关联订单、唯一事件标识和申诉处理结果 |
+| ItemPhoto、Item.favorites | 细节图片与成员收藏。共享时段按周展开，按 series 分组编辑 |
 | Fault、Audit | 异常维修过程与操作时间线 |
 | Task、Notice、Rule | 可靠通知、私人消息、集中业务配置 |
 
 ```mermaid
 erDiagram
+    User ||--o{ Invitation : issues
+    Invitation o|--o{ User : registers
+    User ||--o{ RegistrationReview : applies
+    User ||--o{ RegistrationReview : reviews
     User ||--o{ Booking : submits
+    User o|--o{ Booking : lends
+    User o|--o{ Item : owns
+    Item ||--o{ SharingWindow : offers
+    Item ||--o{ ItemPhoto : gallery
+    Item }o--o{ User : favorites
+    User ||--o{ TrustEntry : receives
+    Booking o|--o{ TrustEntry : generates
     Booking ||--o{ Plan : revisions
     Plan ||--|{ PlanItem : includes
     Item ||--o{ PlanItem : selected
@@ -52,8 +66,10 @@ stateDiagram-v2
     waitlisted --> pending: 确认机会
     pending --> approved: 整组批准
     pending --> rejected: 驳回并说明原因
-    approved --> in_use: 整组领用
-    in_use --> in_use: 部分归还
+    approved --> handover: 出借方交付并锁定实物
+    handover --> in_use: 借用人确认整组收货
+    handover --> cancelled: 双方确认未交付
+    in_use --> in_use: 逐件申请归还、退回申请或部分验收
     in_use --> completed: 全部实际归还
     approved --> needs_adjustment: 异常失效并释放整组计划
     needs_adjustment --> approved: 确认新方案并获批

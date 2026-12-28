@@ -1,0 +1,6 @@
+{% if user.pk != item.owner_id and item.bookable %}
+<form class="favorite-form" method="post" action="{% url 'favorite' item.pk %}{% if catalog %}?{{ request.GET.urlencode }}{% endif %}">{% csrf_token %}
+  {% if catalog %}<input type="hidden" name="catalog" value="yes">{% endif %}
+  <button class="secondary-button" name="save" value="{% if item.starred %}no{% else %}yes{% endif %}" aria-pressed="{{ item.starred|yesno:'true,false' }}">{% if item.starred %}★ 取消收藏{% else %}☆ 收藏物品{% endif %}</button>
+</form>
+{% endif %}

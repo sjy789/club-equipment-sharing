@@ -1,0 +1,6 @@
+<span class="status-pill status-{{ b.status }}">{{ b.get_status_display }}</span>
+{% if b.handover_late %}<span class="status-pill status-danger">交接超时</span>
+{% elif b.is_overdue %}<span class="status-pill status-danger">逾期未还</span>{% endif %}
+{% if b.status == 'approved' and b.proposed_plan_id %}<span class="status-pill status-handover">改期待审批</span>{% endif %}
+{% if b.status == 'needs_adjustment' and b.proposed_plan_id %}<span class="status-pill status-handover">新方案待审批</span>{% endif %}
+{% if b.status == 'completed' and b.has_loss %}<span class="status-pill status-danger">含丢失结案</span>{% endif %}

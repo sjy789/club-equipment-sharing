@@ -1,0 +1,46 @@
+.score-summary { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap:28px; align-items:center; background:linear-gradient(115deg,#e1f6f2,#fff 78%); }
+.score-summary strong { font:600 58px/1.2 system-ui,sans-serif; color:#115963; letter-spacing:-.05em; }
+.score-summary p,.handover p,.period-tip,.renewal p { color:#456870; font-size:14px; line-height:1.8; }
+.score-summary h2,.score-summary h3 { margin:8px 0; }
+.score-rules { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 20px; }
+.score-rules span { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid #ccdfdf; font-size:14px; }
+.score-rules b { color:#195e6c; }
+.handover-steps { display:flex; align-items:stretch; margin:14px 0; gap:6px; padding:0; list-style:none; }
+.handover-steps li { flex:1; color:#506271; padding:10px 2px; text-align:center; background:#f0f4f5; border-radius:5px; font-size:13px; }
+.handover-steps .done { background:#dcf6ef; color:#0d6556; }
+.status-handover { color:#825006; background:#fff0cc; }
+.status-lost { color:#962f35; background:#fff0ed; }
+.help-request { margin-top:10px; }
+.help-request summary { cursor:pointer; color:#115963; font-weight:600; }
+.help-request form { margin:14px 0; }
+.status-pill + .status-pill { margin:4px 0 0 4px; }
+.handover .warning-box { color:#744906; }
+form[data-trust-entry] [hidden] { display:none; }
+.handover summary,.loan-record summary,.qr-panel summary,.renewal summary,.plan-history summary { color:#196c7b; font-size:14px; cursor:pointer; padding:12px 0; }
+.handover details,.loan-record details,.plan-history details,.qr-panel { margin:10px 0; }
+.handover form,.loan-record form { margin:12px 0; }
+.qr-panel { border-block:1px solid var(--line); }
+.qr-image { width:202px; height:auto; max-width:100%; image-rendering:pixelated; }
+.item-qr { display:grid; grid-template-columns:minmax(120px,38%) 1fr; gap:18px; margin-bottom:10px; align-items:center; overflow-wrap:anywhere; }
+.gallery-strip { display:flex; flex-wrap:wrap; gap:12px; margin:12px 0; }
+.gallery-strip img { width:96px; aspect-ratio:1; display:block; object-fit:cover; border-radius:6px; margin-bottom:5px; }
+.gallery-strip label { font-size:13px; }
+.gallery-strip input { width:auto; }
+.favorite-form button[aria-pressed=true] { background:#e2f8f2; color:#196159; }
+.item-card-body .favorite-form button { font-size:13px; min-height:35px; padding:6px 12px; margin-top:14px; }
+.windows-scroll { max-height:420px; overflow-y:auto; }
+.period-tip { background:#ebf8f5; padding:14px 18px; margin-bottom:12px; border-left:3px solid #48b69f; }
+.step-no { font:600 13px/1 system-ui,sans-serif; background:#d8f4ee; color:#145e59; display:inline-block; padding:8px; border-radius:6px; margin-right:5px; }
+.sharing-form h2 { margin-top:18px; }
+.sharing-form .set-row .form-field { min-width:0; }
+.plan-history,.handover,.loan-record,.qr-panel,.score-summary,.renewal { overflow-wrap:anywhere; }
+@media(min-width:900px) {
+  .sharing-pair.week-picker { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 95px; gap:12px; }
+}
+@media(max-width:740px) {
+  .score-summary,.score-rules { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .handover-steps li { font-size:12px; }
+  .item-qr { display:block; }
+  .qr-image { width:185px; }
+  .sharing-pair.week-picker { grid-template-columns:minmax(0,1fr); }
+}

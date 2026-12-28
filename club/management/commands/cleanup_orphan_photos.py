@@ -1,9 +1,10 @@
 from pathlib import Path
+from itertools import chain
 from datetime import timedelta
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
-from club.models import Photo
+from club.models import Item, ItemPhoto, Photo
 
 
 class Command(BaseCommand):
@@ -15,9 +16,11 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         root = Path(settings.MEDIA_ROOT).resolve()
         referenced = set(Photo.objects.values_list("image", flat=True))
+        referenced.update(Item.objects.values_list("cover", flat=True))
+        referenced.update(ItemPhoto.objects.values_list("image", flat=True))
         cutoff = (timezone.now() - timedelta(days=1)).timestamp()
         count = 0
-        for path in (root / "inspections").glob("*.jpg"):
+        for path in chain((root / "inspections").glob("*.jpg"), (root / "covers").glob("*.jpg")):
             resolved = path.resolve()
             if resolved.is_relative_to(root) and path.relative_to(root).as_posix() not in referenced and path.stat().st_mtime < cutoff:
                 count += 1

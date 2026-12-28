@@ -7,7 +7,11 @@ class PasswordResetRequiredMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.user.is_authenticated and request.user.must_change_password:
-            if request.path not in {reverse("account"), reverse("logout")} and not request.path.startswith("/static/"):
+        if request.user.is_authenticated:
+            if request.path == reverse("logout"):
+                return self.get_response(request)
+            if request.user.must_change_password and request.path != reverse("account"):
                 return redirect("account")
+            if not request.user.approved and not request.user.must_change_password and request.path != reverse("registration_status"):
+                return redirect("registration_status")
         return self.get_response(request)

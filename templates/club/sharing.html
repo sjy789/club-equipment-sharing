@@ -1,0 +1,22 @@
+{% extends 'workspace/base.html' %}
+{% block title %}我的共享 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading">
+  <div><p class="eyebrow">MY SHARED ITEMS</p><h1>我的共享<span class="accent-text">。</span></h1>
+  <p>管理自己的物品和可借时间，在这里审批申请、确认借出和验收归还。</p></div>
+  <a class="primary-button" href="{% url 'sharing_new' %}">发布个人物品</a>
+</div>
+<nav class="tab-bar sharing-tabs" aria-label="个人共享">
+  <a href="{% url 'sharing' %}" {% if tab == 'items' %}class="active"{% endif %}>我发布的</a>
+  <a href="?tab=pending" {% if tab == 'pending' %}class="active"{% endif %}>待我审批 · {{ pending_count }}</a>
+  <a href="?tab=returns" {% if tab == 'returns' %}class="active"{% endif %}>待我验收 · {{ return_count }}</a>
+  <a href="?tab=active" {% if tab == 'active' %}class="active"{% endif %}>已借出 · {{ active_count }}</a>
+  <a href="?tab=requests" {% if tab == 'requests' %}class="active"{% endif %}>全部申请</a>
+</nav>
+{% if tab == 'items' %}
+  {% include 'club/_items.html' with mine=True %}
+{% else %}
+  <section class="content-panel">{% include 'club/_booking_table.html' with bookings=page lending=True %}</section>
+{% endif %}
+{% include 'club/_pagination.html' %}
+{% endblock %}
