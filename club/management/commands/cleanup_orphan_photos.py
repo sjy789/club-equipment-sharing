@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
-from club.models import Item, ItemPhoto, Photo
+from club.models import Item, ItemPhoto, Photo, UrgentEvidence
 
 
 class Command(BaseCommand):
@@ -16,6 +16,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         root = Path(settings.MEDIA_ROOT).resolve()
         referenced = set(Photo.objects.values_list("image", flat=True))
+        referenced.update(UrgentEvidence.objects.values_list("image", flat=True))
         referenced.update(Item.objects.values_list("cover", flat=True))
         referenced.update(ItemPhoto.objects.values_list("image", flat=True))
         cutoff = (timezone.now() - timedelta(days=1)).timestamp()

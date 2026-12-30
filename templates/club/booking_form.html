@@ -1,9 +1,10 @@
 {% extends 'workspace/base.html' %}{% block title %}{{ page_title }} · CLUBSHARE{% endblock %}{% block workspace_content %}
 <div class="page-heading"><div><h1>{{ page_title }}</h1>
 <p>每单最多 {{ rules.max_items }} 件，最长 {{ rules.max_days }} 天。社团物品审核通过后，按约定时间线下借还。</p></div>
+{% if selected_item and not selected_item.owner_id and not booking %}<a class="table-action" href="{% url 'urgent_new' %}?item={{ selected_item.pk }}&amp;date={{ request.GET.date|urlencode }}">时段已被占用？申请紧急预约</a>{% endif %}
 {% if flexible %}<a class="secondary-button" href="?kind=normal{% if selected_item %}&amp;item={{ selected_item.pk }}{% endif %}">返回普通预约</a>{% endif %}</div>
 {% if points < 90 %}<div class="notice-box"><a class="table-action" href="{% url 'trust' %}">信用分 {{ points }}</a> · {% if points < 60 %}暂不能新预约，可查看明细或申诉。{% elif points < 75 %}每单最多 1 件，需人工审批。{% else %}每单最多 3 件。{% endif %}</div>{% endif %}
-{% if selected_item.owner_id %}<div class="notice-box windows-scroll"><strong>{{ selected_item.name }} · {{ selected_item.provider }} 共享</strong> · 最低 {{ selected_item.min_trust|default:60 }} 分{% if selected_item.max_loan_hours %} · 最长 {{ selected_item.max_loan_hours }} 小时{% endif %}<br>请选择以下一个时段内的连续时间。{% for w in selected_item.open_windows %}<br>{{ w.start|date:'Y-m-d H:i' }} 至 {{ w.end|date:'Y-m-d H:i' }}{% empty %} 暂无可用时段。{% endfor %}</div>{% endif %}
+{% if selected_item.owner_id %}<div class="notice-box windows-scroll"><strong>{{ selected_item.name }} · {{ selected_item.provider }} 共享</strong> · 最低 {{ selected_item.min_trust|default:60 }} 分{% if selected_item.max_loan_hours %} · 最长 {{ selected_item.max_loan_hours }} 小时{% endif %}<br>请选择共享日期内的空闲时间。{% for w in selected_item.open_windows %}<br>{% include 'club/_date_range.html' %}{% empty %} 暂无可用时段。{% endfor %}</div>{% endif %}
 <section class="content-panel form-panel">
 <form method="post" class="business-form reservation" data-quarter-hours>{% csrf_token %}
 {% if booking %}<input type="hidden" name="version" value="{{ booking.version }}">

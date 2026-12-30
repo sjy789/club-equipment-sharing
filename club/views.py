@@ -10,7 +10,7 @@ from django.core.files.base import ContentFile
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -24,13 +24,21 @@ from accounts.forms import StudentIDField
 from . import availability, services as s, trust
 from .models import ItemPhoto
 from .forms import (CategoryForm, DemandSet, DescriptionForm, FlexibleForm, ItemForm,
-                    MemberForm, ReservationForm, RuleForm, TagForm, WindowSet, SharingForm, SharingWindows)
-from .models import (Accessory, Audit, Booking, Category, Credit, FairBatch, Fault,
+                    MemberForm, ReservationForm, RuleForm, TagForm, WindowSet, SharingForm, SharingDates)
+from .models import (Accessory, Audit, Booking, Category, Fault,
                      Item, Loan, Notice, Occupancy, Photo, Plan, Rule, Tag, Task, SharingWindow)
 
 
 def page(function):
     return login_required(never_cache(function))
+
+
+def student_page(function):
+    @wraps(function)
+    def wrapped(request, *args, **kwargs):
+        s.require_student(request.user)
+        return function(request, *args, **kwargs)
+    return page(wrapped)
 
 
 def admin_page(function):
@@ -52,8 +60,8 @@ def incoming_requests(user):
 def scope(user, include_lending=False):
     visible = Q(owner=user)
     if user.role == "manager":
-        visible |= Q(lender=None) | Q(custodian=user, status__in=["handover", "in_use"])
-    if include_lending:
+        visible = Q(lender=None) | Q(custodian=user, status__in=["handover", "in_use"])
+    if include_lending and user.role == User.Role.MEMBER:
         visible |= incoming_requests(user)
     return booking_rows().filter(visible)
 
@@ -61,15 +69,15 @@ def scope(user, include_lending=False):
 def loan_scope(user):
     visible = Q(borrower=user) | Q(item__owner=user)
     if user.role == "manager":
-        visible |= Q(item__owner=None) | Q(booking__custodian=user, booking__status__in=["handover", "in_use"])
+        visible = Q(item__owner=None) | Q(booking__custodian=user, booking__status__in=["handover", "in_use"])
     return Loan.objects.filter(visible)
 
 
 def visible_items(user, *, detail=False):
-    visible = Q(owner=None) | Q(owner=user) | Q(bookable=True, owner__is_active=True)
-    if detail:
+    visible = Q(owner=None) | Q(owner=user) | Q(bookable=True, owner__is_active=True, owner__role=User.Role.MEMBER)
+    if detail and user.role == User.Role.MEMBER:
         visible |= Q(pk__in=Plan.objects.filter(booking__owner=user).values("lines__item_id"))
-    return Item.objects.filter(visible).select_related("owner", "category").prefetch_related(
+    return Item.catalog.filter(visible).select_related("owner", "category").prefetch_related(
         "tags", "sharing_windows").annotate(starred=Exists(user.favorite_items.filter(pk=OuterRef("pk"))))
 
 
@@ -83,24 +91,6 @@ def annotate_windows(items):
             w.opens = w.start - timedelta(days=rules.advance_days)
             w.in_range = w.start <= horizon
         item.open_windows = [w for w in item.upcoming if w.in_range]
-        item.renewal = renewal(item, now)
-
-
-def renewal(item, now):
-    slots = list(item.sharing_windows.all())
-    if not slots or slots[-1].end > now:
-        return []
-    shift = timedelta(weeks=(now - slots[0].start).days // 7 + 1)
-    return [SharingWindow(item=item, start=w.start + shift, end=w.end + shift, series=w.series) for w in slots]
-
-
-def weekly_groups(item):
-    grouped = {}
-    for w in item.sharing_windows.filter(end__gt=s.clock()):
-        key = w.series if w.series is not None else -w.pk
-        row = grouped.setdefault(key, {"start": w.start, "end": w.end, "weeks": 0})
-        row["weeks"] += 1
-    return list(grouped.values())
 
 
 def output(request, template, title, **context):
@@ -127,21 +117,24 @@ def error_message(request, error):
 @page
 def dashboard(request):
     bookings = scope(request.user)
-    active = loan_scope(request.user).filter(returned_at__isnull=True)
+    is_manager = request.user.role == User.Role.MANAGER
     show_welcome = request.session.pop("show_welcome", False)
-    counts = {status: bookings.filter(status=status).count() for status in ["pending", "approved", "handover", "in_use", "waitlisted", "needs_adjustment"]}
-    return output(request, "club/dashboard.html", "我的工作台", active_page="dashboard",
+    counts = dict(bookings.order_by().values_list("status").annotate(total=Count("pk")))
+    for status in ("pending", "approved", "in_use"):
+        counts.setdefault(status, 0)
+    if not is_manager:
+        counts["in_use"] = bookings.filter(status="in_use").exclude(pk__in=overdue_bookings()).count()
+    return output(request, "club/dashboard.html", "管理工作台" if is_manager else "我的工作台", active_page="dashboard",
         show_welcome=show_welcome, today=timezone.localtime(), counts=counts,
-        item_count=s.inventory(request.user.pk).filter(bookable=True, status="normal").filter(
-            Q(owner=None) | Q(sharing_windows__end__gt=timezone.now())).distinct().count(),
-        points=trust.score(request.user.pk),
         assistance_count=s.assistance_queue(request.user).count() if request.user.role == "manager" else 0,
-        delegated_count=bookings.filter(custodian=request.user, status__in=["handover", "in_use"]).count(),
-        late_count=active.filter(booking__status="handover", plan__end__lte=s.clock()).values("booking_id").distinct().count(),
-        overdue_count=active.filter(booking__status="in_use", return_requested_at=None, plan__end__lt=timezone.now()).count(),
-        bookings=bookings[:6], notices=Notice.objects.filter(owner=request.user)[:4],
-        events=AuthEvent.objects.filter(user=request.user)[:5],
+        delegated_count=bookings.filter(custodian=request.user, status__in=["handover", "in_use"]).count() if is_manager else 0,
+        overdue_count=bookings.filter(pk__in=overdue_bookings()).count(),
+        bookings=bookings.prefetch_related(Prefetch("loans", queryset=Loan.objects.select_related("plan")))[:6], notices=Notice.objects.filter(owner=request.user)[:4],
         fault_count=fault_scope(request.user).exclude(status="resolved").count())
+
+
+def student_score(user):
+    return trust.score(user.pk) if user.role == User.Role.MEMBER else None
 
 
 def calendar_day(request):
@@ -168,7 +161,7 @@ def items(request):
         query = query.filter(owner=None)
     elif source == "personal":
         query = query.filter(owner__isnull=False)
-    elif source == "favorites":
+    elif source == "favorites" and request.user.role == User.Role.MEMBER:
         query = query.filter(starred=True)
     if request.GET.get("q"):
         word = request.GET["q"][:150]
@@ -193,9 +186,11 @@ def items(request):
             windows = SharingWindow.objects.filter(item_id=OuterRef("pk"), start__lte=start, end__gte=end)
             occupied = Occupancy.objects.filter(item_id=OuterRef("pk"), active=True, start__lt=end, end__gt=start)
             overdue = Loan.objects.filter(item_id=OuterRef("pk"), returned_at=None, plan__end__lte=s.clock())
+            eligible = Q() if request.user.role == User.Role.MANAGER else trust.eligible(
+                trust.score(request.user.pk), int((end - start).total_seconds() // 60))
             query = query.annotate(target_available=(
                 Q(status="normal", bookable=True) & ~Q(owner=request.user)
-                & trust.eligible(trust.score(request.user.pk), int((end - start).total_seconds() // 60))
+                & eligible
                 & (Q(owner=None) | (Q(owner__is_active=True) & Exists(windows)))
                 & ~Exists(occupied) & ~Exists(pending) & ~Exists(overdue)))
             if request.GET.get("available"):
@@ -204,8 +199,8 @@ def items(request):
             messages.error(request, str(error))
     results = paginate(request, query.distinct())
     annotate_windows(results)
-    availability.annotate_day(results, midnight(day), s.clock(), request.user, trust.score(request.user.pk))
-    return output(request, "club/items.html", "物品库", active_page="items", page=results, day=day,
+    availability.annotate_day(results, midnight(day), s.clock(), request.user, student_score(request.user))
+    return output(request, "club/items.html", "物品管理" if request.user.role == User.Role.MANAGER else "物品库", active_page="items", page=results, day=day,
                   today=timezone.localdate(), selected_period=selected_period,
                   categories=Category.objects.all(), tags=Tag.objects.all(), statuses=Item.Status.choices)
 
@@ -217,12 +212,12 @@ def item_detail(request, pk):
     day = calendar_day(request)
     start = midnight(day)
     occupancy = availability.busy_periods([pk], start, start + timedelta(days=7)).get(pk, [])
-    points = trust.score(request.user.pk)
+    points = student_score(request.user)
     availability.annotate_day([item], start, s.clock(), request.user, points)
     related = scope(request.user, include_lending=True).filter(
         current_plan__lines__item=item, status__in=["approved", "handover", "in_use"]).distinct()
     return output(request, "club/item_detail.html", item.name, active_page="items", item=item,
-        related=related[:5], points=points, eligible=points >= (item.min_trust or 60),
+        related=related[:5], points=points, eligible=points is not None and points >= (item.min_trust or 60),
         occupied=occupancy, day=day, substitutes=visible_items(request.user).filter(pk__in=item.substitutes.all()),
         physical_out=item.physical_out, today=timezone.localdate())
 
@@ -238,7 +233,7 @@ def item_cover(request, pk):
         raise Http404
 
 
-@page
+@student_page
 def sharing(request):
     tab = request.GET.get("tab", "items")
     incoming = booking_rows().filter(incoming_requests(request.user))
@@ -256,17 +251,18 @@ def sharing(request):
                   page=results, pending_count=pending.count(), active_count=borrowed.count(), return_count=returns.count())
 
 
-@page
+@student_page
 def sharing_edit(request, pk=None):
     item = get_object_or_404(request.user.shared_items, pk=pk) if pk else None
     rules = s.rule()
     initial = {"revision": item.version, "accessories_text": "\n".join(
         f"{a.name}|{a.quantity}" for a in item.accessories.all())} if item else {}
-    slots = weekly_groups(item) if item else []
+    existing = item.sharing_windows.filter(end__gt=s.clock()) if item else []
     post = request.POST if request.method == "POST" else None
     form = SharingForm(post, request.FILES or None, owner=request.user, instance=item, initial=initial)
-    windows = SharingWindows(post, initial=slots or [{}], prefix="windows", slot_minutes=rules.slot_minutes)
-    if post is not None and all([form.is_valid(), windows.is_valid()]):
+    dates = SharingDates(post, existing=existing)
+    if post is not None and all([form.is_valid(), dates.is_valid()]):
+        interval = dates.cleaned_data.get("interval")
         try:
             picture = form.cleaned_data.get("picture")
             prepared = s.prepare_photos([picture])[0] if picture else None
@@ -278,11 +274,15 @@ def sharing_edit(request, pk=None):
                     if form.cleaned_data.get("revision") != current.version:
                         raise s.BusinessError("物品已更新，请刷新后再编辑。")
                     reserved = Occupancy.objects.filter(item=current, active=True, end__gt=s.clock())
-                    for slot in reserved:
-                        if not any(a <= slot.start and slot.end <= b for a, b in windows.intervals):
-                            raise s.BusinessError("共享时段必须覆盖已批准的预约。请保留原时段，或先与借用人协商取消。")
+                    if interval:
+                        start, end = interval
+                        if reserved.exclude(start__gte=start, end__lte=end).exists():
+                            raise s.BusinessError("共享日期必须覆盖已批准的预约。请保留原日期，或先与借用人协商取消。")
+                        pending = availability.pending_lines().filter(item=current, plan__end__gt=s.clock())
+                        if pending.exclude(plan__start__gte=start, plan__end__lte=end).exists():
+                            raise s.BusinessError("新日期未覆盖待审核的预约，请先处理这些申请。")
                     if reserved.exists() and set(form.changed_data) - {"revision", "picture", "remove_picture", "description"}:
-                        raise s.BusinessError("已有有效预约，暂时只能调整共享时段、照片和说明。")
+                        raise s.BusinessError("已有有效预约，暂时只能调整共享日期、照片和说明。")
                     changed.version = current.version + 1
                 else:
                     changed.owner = request.user
@@ -302,11 +302,12 @@ def sharing_edit(request, pk=None):
                 form.save_m2m()
                 changed.accessories.all().delete()
                 Accessory.objects.bulk_create([Accessory(item=changed, **row) for row in form.cleaned_data["accessories_text"]])
-                changed.sharing_windows.all().delete()
-                SharingWindow.objects.bulk_create([SharingWindow(item=changed, start=a, end=b,
-                    series=windows.series[(a, b)]) for a, b in windows.intervals])
-                s.audit(request.user, "编辑个人物品" if current else "发布个人物品", item=changed,
-                        details={"version": changed.version, "windows": [[a.isoformat(), b.isoformat()] for a, b in windows.intervals]})
+                details = {"version": changed.version}
+                if interval:
+                    changed.sharing_windows.all().delete()
+                    SharingWindow.objects.create(item=changed, start=interval[0], end=interval[1])
+                    details["windows"] = [[d.isoformat() for d in interval]]
+                s.audit(request.user, "编辑个人物品" if current else "发布个人物品", item=changed, details=details)
             messages.success(request, "个人共享信息已保存。" if pk else "发布成功。收到借用申请后，你可以在“我的共享”中审批。")
             return redirect("item_detail", pk=changed.pk)
         except (s.BusinessError, IntegrityError) as error:
@@ -317,7 +318,7 @@ def sharing_edit(request, pk=None):
     extra_fields = fields("parameters", "tags", "substitutes")
     form.fields["picture"].help_text = f"可选，支持 JPEG 或 PNG，最大 {rules.photo_mb} MB。"
     return output(request, "club/sharing_form.html", "编辑个人物品" if pk else "发布个人物品",
-                  form=form, windows=windows, item=item, rules=rules, active_page="sharing",
+                  form=form, dates=dates, item=item, rules=rules, active_page="sharing",
                   basic_fields=fields("name", "category", "brand", "model", "condition", "reference_value"),
                   policy_fields=fields("max_loan_hours", "min_trust"),
                   picture_fields=fields("picture", "remove_picture"),
@@ -326,7 +327,7 @@ def sharing_edit(request, pk=None):
                   extra_fields=extra_fields, advanced_errors=any(f.errors for f in extra_fields))
 
 
-@page
+@student_page
 @require_POST
 def sharing_toggle(request, pk):
     try:
@@ -334,19 +335,9 @@ def sharing_toggle(request, pk):
             item = get_object_or_404(request.user.shared_items.select_for_update(), pk=pk)
             s.version(item, expected(request))
             if request.POST.get("action") == "renew":
-                slots = renewal(item, s.clock())
-                if not slots or item.status != "normal":
-                    raise s.BusinessError("仅可重新发布时段已全部结束的正常物品。")
-                item.sharing_windows.all().delete()
-                SharingWindow.objects.bulk_create(slots)
-                item.bookable = True
-                item.version += 1
-                item.save(update_fields=["bookable", "version"])
-                s.audit(request.user, "重新发布个人物品", item=item, details={"start": slots[0].start.isoformat()})
-                messages.success(request, "已按原星期和时间重新发布，请查看新的共享时段。")
-                return redirect("item_detail", pk=item.pk)
+                return redirect("sharing_edit", pk=item.pk)
             if not item.bookable and not item.sharing_windows.filter(end__gt=s.clock()).exists():
-                raise s.BusinessError("请先编辑物品，添加有效共享时段后再恢复共享。")
+                raise s.BusinessError("请先编辑物品，填写有效共享日期后再恢复共享。")
             item.bookable = not item.bookable
             item.version += 1
             item.save(update_fields=["bookable", "version"])
@@ -358,14 +349,32 @@ def sharing_toggle(request, pk):
 
 
 @admin_page
+def item_delete(request, pk):
+    item = get_object_or_404(Item.catalog, pk=pk, owner=None)
+    back = reverse("items") + ("?" + request.GET.urlencode() if request.GET else "")
+    if request.method == "POST":
+        if request.POST.get("confirm") != "delete":
+            return redirect(back)
+        try:
+            s.delete_club_item(request.user, pk, expected(request))
+        except s.BusinessError as error:
+            messages.error(request, str(error))
+            return redirect(request.get_full_path())
+        messages.success(request, f"已删除“{item.name}”（{item.code}），历史记录已保留。")
+        return redirect(back)
+    return output(request, "club/item_delete.html", "删除物品", item=item,
+                  blockers=s.removal_blockers(item).select_related("owner"), back=back, active_page="items")
+
+
+@admin_page
 def item_edit(request, pk=None):
-    item = get_object_or_404(Item, pk=pk, owner=None) if pk else None
+    item = get_object_or_404(Item.catalog, pk=pk, owner=None) if pk else None
     initial = {"accessories_text": "\n".join(f"{a.name}|{a.quantity}" for a in item.accessories.all()), "revision": item.version} if item else {}
     form = ItemForm(request.POST or None, instance=item, initial=initial)
     if form.is_valid() and request.method == "POST":
         try:
             with s.business_transaction():
-                old = Item.objects.get(pk=pk) if pk else None
+                old = get_object_or_404(Item.catalog, pk=pk, owner=None) if pk else None
                 if old and form.cleaned_data.get("revision") != old.version:
                     raise s.BusinessError("物品档案或状态已变化，请刷新后再编辑。")
                 changed = form.save(commit=False)
@@ -406,22 +415,62 @@ def item_edit(request, pk=None):
 @admin_page
 def categories(request):
     instance = Category.objects.filter(pk=request.GET.get("edit")).first() if request.GET.get("edit", "").isdigit() else None
-    editing_tag = Tag.objects.filter(pk=request.GET.get("tag_edit")).first() if request.GET.get("tag_edit", "").isdigit() else None
-    tag_action = request.POST.get("action") == "tag"
-    form = CategoryForm(request.POST if request.method == "POST" and not tag_action else None, instance=instance)
-    tag_form = TagForm(request.POST if tag_action else None, instance=editing_tag)
-    if request.method == "POST" and tag_action and tag_form.is_valid():
-        with s.business_transaction():
-            value = tag_form.save()
-            s.audit(request.user, "维护规格标签", details={"tag": value.pk, "name": value.name})
-        return redirect("categories")
-    if request.method == "POST" and not tag_action and form.is_valid():
+    tag_id = request.GET.get("tag_edit")
+    editing_tag = None
+    if tag_id is not None:
+        if not tag_id.isascii() or not tag_id.isdigit() or len(tag_id) > 18:
+            raise Http404
+        editing_tag = Tag.objects.filter(pk=tag_id).first()
+        if not editing_tag:
+            messages.error(request, "该标签已被删除，请重新选择。")
+            return redirect("categories")
+
+    action = request.POST.get("action")
+    delete_error = None
+    if action == "delete_tag":
+        if not editing_tag:
+            raise Http404
+        try:
+            count = s.delete_tag(request.user, editing_tag.pk, request.POST.get("original_name"))
+        except s.BusinessError as error:
+            delete_error = str(error)
+        else:
+            messages.success(request, f"已删除标签“{editing_tag.name}”，保留了关联的 {count} 件物品。")
+            return redirect("categories")
+
+    saving_category = request.method == "POST" and not action
+    form = CategoryForm(request.POST if saving_category else None, instance=instance)
+    tag_form = TagForm(request.POST if action == "tag" else None, instance=editing_tag, auto_id="id_tag_%s")
+    original_name = editing_tag.name if editing_tag else None
+    if editing_tag or action == "tag":
+        tag_form.fields["name"].widget.attrs["autofocus"] = True
+    if action == "tag" and tag_form.is_valid():
+        try:
+            with s.business_transaction():
+                if editing_tag and not Tag.objects.select_for_update().filter(
+                        pk=editing_tag.pk, name=request.POST.get("original_name", original_name)).exists():
+                    raise s.BusinessError("标签已变更或删除，请刷新后重新选择。")
+                value = tag_form.save()
+                s.audit(request.user, "修改规格标签" if editing_tag else "新增规格标签",
+                        details={"tag": value.pk, "name": value.name, "previous": original_name})
+        except IntegrityError:
+            tag_form.add_error("name", "该标签名称已存在，请更换名称。")
+        except s.BusinessError as error:
+            messages.error(request, str(error))
+            return redirect("categories")
+        else:
+            messages.success(request, f"已将“{original_name}”改为“{value.name}”。" if editing_tag
+                             else f"已新增标签“{value.name}”。")
+            return redirect("categories")
+    if saving_category and form.is_valid():
         with s.business_transaction():
             value = form.save()
             s.audit(request.user, "维护物品类别", details={"category": value.pk, "name": value.name})
         return redirect("categories")
     return output(request, "club/categories.html", "类别与规格", form=form,
-        categories=Category.objects.all(), tags=Tag.objects.all(), tag_form=tag_form, active_page="items")
+        categories=Category.objects.all(), tags=Tag.objects.all().order_by("pk"),
+        editing_tag=editing_tag, original_name=original_name, tag_form=tag_form,
+        delete_error=delete_error, active_page="categories")
 
 
 def signed_choice(request, data, purpose, notes, choice=None, booking=None):
@@ -432,11 +481,12 @@ def signed_choice(request, data, purpose, notes, choice=None, booking=None):
     return signing.dumps(payload, salt="club-choice", compress=True)
 
 
-@page
+@student_page
 def booking_new(request, pk=None):
     booking = get_object_or_404(scope(request.user).filter(owner=request.user), pk=pk) if pk else None
     inventory = s.inventory(request.user.pk, booking)
     selected_item = None
+    preferred_date = calendar_day(request)
     flexible = request.GET.get("kind") == "flex"
     selected = booking.proposed_plan or booking.current_plan if booking else None
     initial = {"purpose": booking.purpose, "notes": booking.notes} if booking else {}
@@ -458,7 +508,9 @@ def booking_new(request, pk=None):
             if not slot:
                 messages.warning(request, "该时段尚未开放或已失效，请重新选择。")
                 return redirect("item_detail", pk=selected_item.pk)
-            if slot:
+            if slot.all_day:
+                preferred_date = max(timezone.localdate(), timezone.localdate(slot.start))
+            else:
                 windows_initial = [{"start": slot.start, "end": slot.end}]
                 if slot.start >= timezone.now():
                     initial["start"] = slot.start
@@ -475,8 +527,9 @@ def booking_new(request, pk=None):
         calendar = availability.picker_data(inventory, rules, s.clock(), points, pk)
         calendar["count"] = min(rules.max_items, trust.limit(points)) if points < 90 else rules.max_items
         if not booking:
-            day = calendar_day(request)
-            calendar["preferred"] = day.isoformat()
+            if selected_item and selected_item.open_windows and not request.GET.get("date") and not request.GET.get("slot"):
+                preferred_date = max(preferred_date, timezone.localdate(selected_item.open_windows[0].start))
+            calendar["preferred"] = preferred_date.isoformat()
             if request.GET.get("start") and request.GET.get("end"):
                 try:
                     initial.update(start=s.parse_datetime(request.GET["start"]), end=s.parse_datetime(request.GET["end"]))
@@ -525,7 +578,7 @@ def booking_new(request, pk=None):
                 form.add_error(None, "当前未找到满足规格、整组数量和连续时长的方案。可调整条件或主动加入候补。")
         except (s.BusinessError, IntegrityError) as error:
             form.add_error(None, str(error) if isinstance(error, s.BusinessError) else "相同需求已存在，或物品已被占用，请刷新。")
-    return output(request, "club/booking_form.html", "调整预约" if booking else "新建预约", active_page="new",
+    return output(request, "club/booking_form.html", "调整预约" if booking else "预约物品", active_page="bookings" if booking else "items",
         form=form, flexible=flexible, demands=demands, windows=windows, choices=choices, wait_token=wait_token,
         booking=booking, selected_item=selected_item, rules=rules, points=points, calendar=calendar)
 
@@ -540,7 +593,7 @@ def submission_message(b):
     return f"申请已保存，当前状态为{b.get_status_display()}。"
 
 
-@page
+@student_page
 @require_POST
 def confirm_choice(request):
     try:
@@ -559,14 +612,24 @@ def confirm_choice(request):
     return redirect("booking_new")
 
 
+def overdue_bookings():
+    return Loan.objects.filter(booking__status="in_use", return_requested_at=None, returned_at=None,
+                               plan__end__lte=s.clock()).values("booking_id")
+
+
 @page
 def bookings(request):
-    query = scope(request.user)
-    if request.GET.get("status"):
-        query = query.filter(status=request.GET["status"])
+    query = scope(request.user).prefetch_related(Prefetch("loans", queryset=Loan.objects.select_related("plan")))
+    status = request.GET.get("status")
+    if status == "overdue":
+        query = query.filter(pk__in=overdue_bookings())
+    elif status == "in_use":
+        query = query.filter(status=status).exclude(pk__in=overdue_bookings())
+    elif status:
+        query = query.filter(status=status)
     if request.GET.get("q"):
         q = request.GET["q"][:100]
-        query = query.filter(Q(purpose__icontains=q) | Q(owner__display_name__icontains=q) | Q(owner__username__icontains=q) | Q(current_plan__lines__item__code__icontains=q) | Q(proposed_plan__lines__item__code__icontains=q))
+        query = query.filter(Q(purpose__icontains=q) | Q(plans__lines__item__name__icontains=q) | Q(owner__display_name__icontains=q) | Q(owner__username__icontains=q) | Q(current_plan__lines__item__code__icontains=q) | Q(proposed_plan__lines__item__code__icontains=q))
     if request.GET.get("start") or request.GET.get("end"):
         try:
             low = timezone.make_aware(datetime.combine(datetime.strptime(request.GET["start"], "%Y-%m-%d").date(), time()))
@@ -579,8 +642,13 @@ def bookings(request):
     if request.GET.get("approvals") and request.user.role == "manager":
         query = query.filter(proposed_plan__status="draft", lender=None,
                              status__in=["pending", "approved", "needs_adjustment"]).exclude(owner=request.user)
+    labels = {"approved": "待领取", "in_use": "使用中", "completed": "已归还或结案"}
+    if request.user.role == User.Role.MANAGER:
+        labels.update(approved="待借出", in_use="已借出")
+    statuses = [(value, labels.get(value, label)) for value, label in Booking.Status.choices]
+    statuses.insert(5, ("overdue", "逾期未归还"))
     return output(request, "club/bookings.html", "预约管理" if request.user.role == "manager" else "我的预约",
-        page=paginate(request, query.distinct()), statuses=Booking.Status.choices, active_page="bookings")
+        page=paginate(request, query.distinct()), statuses=statuses, active_page="bookings")
 
 
 @page
@@ -590,10 +658,12 @@ def booking_detail(request, pk):
     delegated = b.custodian_id == request.user.pk
     if request.method == "POST":
         action = request.POST.get("action")
+        if request.user.role == User.Role.MANAGER and action not in {"approve", "reject", "decline_return", "void_handover"}:
+            raise PermissionDenied
         try:
             v = expected(request)
             if action == "approve":
-                s.approve(request.user, pk, v, request.POST.get("reason", ""), request.POST.get("override") == "on")
+                s.approve(request.user, pk, v, request.POST.get("reason", ""))
             elif action == "reject":
                 s.reject(request.user, pk, v, request.POST.get("reason", ""))
             elif action == "cancel":
@@ -633,7 +703,7 @@ def booking_detail(request, pk):
             error_message(request, error)
         return redirect("booking_detail", pk=pk)
     choices = []
-    if b.owner_id == request.user.pk and b.status in {"waitlisted", "needs_adjustment"} and not b.proposed_plan_id:
+    if request.user.role == User.Role.MEMBER and b.owner_id == request.user.pk and b.status in {"waitlisted", "needs_adjustment"} and not b.proposed_plan_id:
         data = {"requirements": b.requirements, "windows": b.windows, "duration_minutes": b.duration_minutes, "preference": b.preference}
         choices = s.search(data, exclude_booking=b.pk)
         for choice in choices:
@@ -641,14 +711,12 @@ def booking_detail(request, pk):
     pickup_at = None
     if b.status == "approved" and b.current_plan_id:
         pickup_at = b.current_plan.start - timedelta(minutes=s.rule().pickup_early_minutes)
-    metrics = s.fairness_info(b.proposed_plan) if handler and b.proposed_plan and not b.lender_id else []
-    blockers = s.fairness_blockers(b.proposed_plan) if metrics and handler else []
     return output(request, "club/booking_detail.html", b.number, b=b, choices=choices, handler=handler,
         pickup_at=pickup_at, now=s.clock(), borrower_score=trust.score(b.owner_id), handoff=s.can_receive(request.user, b), delegated=delegated,
         approvable=handler and b.proposed_plan_id and b.status in {"pending", "approved", "needs_adjustment"},
         plans=b.plans.order_by("-number").prefetch_related("lines__item", "decisions__actor"),
         loans=b.loans.select_related("item").prefetch_related("inspections__photos", "inspections__actor"),
-        timeline=b.timeline.select_related("actor"), metrics=metrics, blockers=blockers,
+        timeline=b.timeline.select_related("actor"),
         active_page="sharing" if b.lender_id == request.user.pk else "bookings")
 
 
@@ -742,6 +810,15 @@ def photo(request, pk):
 
 @page
 def loans(request):
+    if request.user.role == User.Role.MEMBER:
+        status = request.GET.get("status")
+        if request.method != "GET" or status in {"help", "delegated"}:
+            raise PermissionDenied
+        if status == "returns":
+            return redirect(reverse("sharing") + "?tab=returns")
+        target = {"active": "in_use", "overdue": "overdue", "returned": "completed",
+                  "handover_late": "handover"}.get(status)
+        return redirect(reverse("bookings") + (f"?status={target}" if target else ""))
     if request.method == "POST":
         s.manager(request.user)
         try:
@@ -761,7 +838,7 @@ def loans(request):
     if request.GET.get("status") == "active":
         query = query.filter(returned_at__isnull=True)
     elif request.GET.get("status") == "overdue":
-        query = query.filter(booking__status="in_use", returned_at=None, return_requested_at=None, plan__end__lt=timezone.now())
+        query = query.filter(booking__status="in_use", returned_at=None, return_requested_at=None, plan__end__lte=timezone.now())
     elif request.GET.get("status") == "returns":
         query = query.filter(returned_at=None, return_requested_at__isnull=False)
     elif request.GET.get("status") == "returned":
@@ -777,27 +854,13 @@ def loans(request):
         loan.can_return = (loan.booking.status == "in_use" and not loan.returned_at
                            and (not loan.booking.lender_id or loan.return_requested_at)
                            and s.can_receive(request.user, loan.booking))
-    return output(request, "club/loans.html", "借还记录", page=results, active_page="loans")
-
-
-@admin_page
-def fairness(request):
-    if request.method == "POST":
-        batch = s.fair_allocate(request.user)
-        messages.success(request, f"已完成第 {batch.pk} 批公平分配，结果见下方。")
-        return redirect("fairness")
-    plans = list(s.pending_plans().order_by("booking__queue_at"))
-    for plan in plans:
-        plan.metrics = s.fairness_info(plan)
-        plan.blockers = s.fairness_blockers(plan)
-    return output(request, "club/fairness.html", "公平分配", plans=plans,
-        batches=FairBatch.objects.select_related("actor").order_by("-id")[:5], active_page="fairness")
+    return output(request, "club/loans.html", "借还管理", page=results, active_page="loans")
 
 
 def fault_scope(user):
     visible = Q(reporter=user) | Q(booking__owner=user) | Q(item__owner=user)
     if user.role == "manager":
-        visible |= Q(item__owner=None)
+        visible = Q(item__owner=None)
     return Fault.objects.select_related("item", "reporter", "booking").filter(visible)
 
 
@@ -830,7 +893,7 @@ def fault_new(request):
     visible = Q(owner=request.user) | Q(loan__borrower=request.user)
     if request.user.role == "manager":
         visible |= Q(owner=None)
-    form.fields["item"].queryset = Item.objects.select_related("owner").filter(visible).distinct()
+    form.fields["item"].queryset = Item.catalog.select_related("owner").filter(visible).distinct()
     if request.method == "POST" and form.is_valid():
         try:
             value = s.report_fault(request.user, form.cleaned_data["item"].pk, form.cleaned_data["description"],
@@ -871,8 +934,8 @@ def notices(request):
             query.filter(read_at__isnull=True).update(read_at=timezone.now())
         return redirect("notices")
     query = Notice.objects.filter(owner=request.user)
-    if request.GET.get("unread"):
-        query = query.filter(read_at__isnull=True)
+    if request.method == "GET":
+        query.filter(read_at=None).update(read_at=timezone.now())
     return output(request, "club/notices.html", "消息中心", page=paginate(request, query), active_page="notices")
 
 
@@ -949,7 +1012,7 @@ def rules(request):
         messages.success(request, "业务规则已更新，已批准方案保留原约定。")
         return redirect("rules")
     return output(request, "club/form.html", "业务规则", form=form, active_page="rules",
-        intro="预约以 15 分钟为一档，可跨日。办理时段仅限个人物品，社团物品由管理员在线下交接后登记。已批准预约保留原约定。")
+        intro="预约以 15 分钟为一档，可跨日。个人物品在共享日期内全天可约，社团物品由管理员在线下交接后登记。已批准预约保留原约定。")
 
 
 @admin_page
@@ -1055,7 +1118,7 @@ def statistics(request):
         faults_query = faults_query.filter(item__category_id=category)
     if item_id:
         faults_query = faults_query.filter(item_id=item_id)
-    return output(request, "club/statistics.html", "使用统计", active_page="statistics", first=first, last=last,
+    return output(request, "club/statistics.html", "数据统计" if request.user.role == User.Role.MANAGER else "使用统计", active_page="statistics", first=first, last=last,
         categories=Category.objects.all(), items=visible_items(request.user, detail=True), rows=ordered,
         total_hours=total_hours, total_count=total_count, plan_hours=plan_hours, ongoing=ongoing, overdue=overdue,
         overdue_hours=overdue_hours, adjustment_count=Audit.objects.filter(booking__in=booking_query, action="提交预约调整", created_at__gte=start, created_at__lt=end).count(),

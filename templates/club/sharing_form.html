@@ -3,7 +3,7 @@
 {% block workspace_content %}
 <div class="page-heading">
   <div><p class="eyebrow">PERSONAL SHARING</p><h1>{{ page_title }}<span class="accent-text">。</span></h1>
-  <p>每次登记一件实物，系统自动编号。其他成员可以查看你的姓名、物品详情和共享时段。</p></div>
+  <p>每次登记一件实物，系统自动编号。其他成员可以查看你的姓名、物品详情和共享日期。</p></div>
   <a class="secondary-button" href="{% url 'sharing' %}">返回我的共享</a>
 </div>
 {% if item and not item.bookable %}<div class="notice-box">物品已暂停。保存后可在“我的共享”中恢复。</div>{% endif %}
@@ -25,20 +25,15 @@
   <div class="sharing-pair">{% include 'club/_fields.html' with form=description_fields %}</div>
   <h2><span class="step-no">02</span> 借用条件</h2>
   <div class="sharing-pair">{% include 'club/_fields.html' with form=policy_fields %}</div>
-  <div class="formset-group" data-formset="windows">
-    <h2><span class="step-no">03</span> 可共享时段</h2>
-    <p class="period-tip">每周同一时间开放，可直接填写连续周数。例如本周六 9 点至 17 点，连续 4 周。只开放这一次就填 1。</p>
-    <p class="help-text">按北京时间填写，可跨日。最多 10 组，每组可重复 1 至 26 周，按 {{ rules.slot_minutes }} 分钟对齐。一次借用须完整落在一段内。借还办理时间为 {{ rules.handling_open }} 时至 {{ rules.handling_close }} 时。</p>
-    {{ windows.management_form }}
-    {% if windows.non_form_errors %}<div class="notice-box error-box" role="alert">{{ windows.non_form_errors }}</div>{% endif %}
-    <div data-formset-rows>
-    {% for row in windows %}
-      {% include 'club/_sharing_window.html' with form=row %}
-    {% endfor %}
-    </div>
-    <template data-empty-form>{% include 'club/_sharing_window.html' with form=windows.empty_form %}</template>
-    <button class="secondary-button" type="button" data-add-row>添加共享时段</button>
-  </div>
+  <h2><span class="step-no">03</span> 共享日期</h2>
+  <p class="help-text">从开始到结束，每天全天开放。只共享一天时，两个日期选同一天。</p>
+  {% if dates.legacy %}
+  <details class="extra-options"><summary>查看原有时段（两项留空可保留）</summary>
+    <p class="help-text">填写新日期后，原有时段将替换为连续开放的日期。</p>
+    {% for w in dates.existing %}<p class="help-text">{% include 'club/_date_range.html' %}</p>{% endfor %}
+  </details>
+  {% endif %}
+  <div class="sharing-pair" data-sharing-dates>{% include 'club/_fields.html' with form=dates %}</div>
   <h2><span class="step-no">04</span> 交接与验收</h2>
   {% include 'club/_fields.html' with form=handover_fields %}
   <details {% if advanced_errors %}open{% endif %}>

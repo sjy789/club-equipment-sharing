@@ -69,7 +69,7 @@ def annotate_day(items, start, now, user, points):
         item.day_busy = [f"{label(max(a, start))}–{label(min(b, end))}" for a, b in periods]
         item.physical_out = item.pk in out
         item.overdue_out = item.physical_out and out[item.pk] <= now
-        item.can_book = (item.status == "normal" and item.bookable and item.owner_id != user.pk
+        item.can_book = (points is not None and item.status == "normal" and item.bookable and item.owner_id != user.pk
                          and points >= (item.min_trust or 60) and not item.overdue_out
                          and (not item.owner_id or (item.owner.is_active and bool(item.open_windows))))
         item.day_color = "muted"

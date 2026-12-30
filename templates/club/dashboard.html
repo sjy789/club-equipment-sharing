@@ -1,5 +1,5 @@
 {% extends 'workspace/base.html' %}
-{% block title %}工作台 · CLUBSHARE</details>{% endblock %}
+{% block title %}工作台 · CLUBSHARE{% endblock %}
 {% block workspace_content %}
 <div class="page-heading">
   <div><h1>你好，{{ user.name }}</h1><p>{{ today|date:"Y年m月d日 l" }}</p></div>
@@ -10,15 +10,25 @@
       <a class="secondary-button" href="{% url 'loans' %}?status=active">确认归还</a>
     {% else %}
       <a class="primary-button" href="{% url 'items' %}">查看可借物品</a>
-      <a class="secondary-button" href="{% url 'booking_new' %}">新建预约</a>
     {% endif %}
   </div>
 </div>
-<section class="business-stats"><a href="{% url 'bookings' %}?status=pending"><span>待审批</span><strong>{{ counts.pending }}</strong><small>等待处理的申请</small></a><a href="{% url 'bookings' %}?status=approved"><span>待领取</span><strong>{{ counts.approved }}</strong><small>按约定时间线下领取</small></a><a href="{% url 'loans' %}?status=active"><span>正在借用</span><strong>{{ counts.in_use }}</strong><small>按实际归还更新</small></a><a href="{% url 'loans' %}?status=overdue"><span>逾期未还</span><strong class="{% if overdue_count %}danger-text{% endif %}">{{ overdue_count }}</strong><small>需要及时处理</small></a></section>
+<section class="business-stats">
+  <a href="{% url 'bookings' %}?status=pending"><span>待审批</span><strong>{{ counts.pending }}</strong></a>
+  <a href="{% url 'bookings' %}?status=approved"><span>{% if is_manager %}待借出{% else %}待领取{% endif %}</span><strong>{{ counts.approved }}</strong></a>
+  <a href="{% if is_manager %}{% url 'loans' %}?status=active{% else %}{% url 'bookings' %}?status=in_use{% endif %}"><span>{% if is_manager %}借出中{% else %}使用中{% endif %}</span><strong>{{ counts.in_use }}</strong></a>
+  <a href="{% url 'bookings' %}?status=overdue"><span>逾期未归还</span><strong class="{% if overdue_count %}danger-text{% endif %}">{{ overdue_count }}</strong></a>
+</section>
 <div class="dashboard-columns club-columns"><section class="content-panel"><div class="panel-heading"><h2>{% if is_manager %}近期预约{% else %}我的预约{% endif %}</h2><a class="table-action" href="{% url 'bookings' %}">查看全部</a></div>{% include 'club/_booking_table.html' %}</section><section class="content-panel"><div class="panel-heading"><h2>站内消息</h2><a class="table-action" href="{% url 'notices' %}">消息中心</a></div><div class="compact-notices">{% for notice in notices %}<a href="{{ notice.url }}"><strong>{{ notice.title }}</strong><p>{{ notice.body|truncatechars:65 }}</p><small>{{ notice.created_at|date:'m月d日 H:i' }}</small></a>{% empty %}<p class="empty-copy">暂时没有新消息。预约和借还的进展会在这里通知你。</p>{% endfor %}</div></section></div>
-<details class="extra-options dashboard-extra"><summary>其他事项与信用分</summary><section class="quick-links">
-{% if late_count %}<a href="{% url 'loans' %}?status=handover_late">交接超时 <strong class="danger-text">{{ late_count }}</strong></a>{% endif %}
-{% if is_manager %}<a href="{% url 'loans' %}?status=help">交接协助申请 <strong>{{ assistance_count }}</strong></a>
-<a href="{% url 'loans' %}?status=delegated">我接手的交接 <strong>{{ delegated_count }}</strong></a>{% endif %}
-<a href="{% url 'trust' %}">我的信用分 <strong>{{ points }}</strong></a><a href="{% url 'bookings' %}?status=handover">待收货 <strong>{{ counts.handover }}</strong></a><a href="{% url 'bookings' %}?status=waitlisted">候补需求 <strong>{{ counts.waitlisted }}</strong></a><a href="{% url 'bookings' %}?status=needs_adjustment">待调整预约 <strong>{{ counts.needs_adjustment }}</strong></a><a href="{% url 'items' %}">可预约好物 <strong>{{ item_count }}</strong></a><a href="{% url 'sharing' %}?tab=pending">待我审批的个人借用 <strong>{{ lending_pending }}</strong></a>{% if is_manager or fault_count %}<a href="{% url 'faults' %}">未结异常 <strong>{{ fault_count }}</strong></a>{% endif %}</section>
-</details>{% endblock %}
+<section class="quick-links">
+  {% if is_manager %}
+    <a href="{% url 'loans' %}?status=help">交接协助申请 <strong>{{ assistance_count }}</strong></a>
+    <a href="{% url 'loans' %}?status=delegated">我接手的交接 <strong>{{ delegated_count }}</strong></a>
+  {% else %}
+    {% if lending_pending %}<a href="{% url 'sharing' %}?tab=pending">待我审批 <strong>{{ lending_pending }}</strong></a>{% endif %}
+    {% if counts.handover %}<a href="{% url 'bookings' %}?status=handover">待确认收货 <strong>{{ counts.handover }}</strong></a>{% endif %}
+  {% endif %}
+  {% if counts.needs_adjustment %}<a href="{% url 'bookings' %}?status=needs_adjustment">待调整预约 <strong>{{ counts.needs_adjustment }}</strong></a>{% endif %}
+  {% if fault_count %}<a href="{% url 'faults' %}">未结异常 <strong>{{ fault_count }}</strong></a>{% endif %}
+</section>
+{% endblock %}

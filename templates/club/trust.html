@@ -1,8 +1,12 @@
 {% extends 'workspace/base.html' %}
-{% block title %}信用分 · CLUBSHARE{% endblock %}
+{% block title %}{{ page_title }} · CLUBSHARE{% endblock %}
 {% block workspace_content %}
+{% if is_manager %}
+<div class="page-heading"><h1>成员信用管理</h1></div>
+
+{% else %}
 <div class="page-heading"><div><p class="eyebrow">MY TRUST SCORE</p><h1>我的信用分<span class="accent-text">。</span></h1>
-<p>按借用订单结算。个人物品和社团物品使用同一份记录。</p></div></div>
+<p>到期未还按整单自动扣分，超过 24 小时补扣差额，归还时不重复扣分。</p></div></div>
 <section class="content-panel detail-panel score-summary">
   <div><strong>{{ points }}</strong> / 100
   <h2>{% if points < 60 %}暂停新预约{% elif points < 75 %}每单限 1 件，需人工审批{% elif points < 90 %}每单最多 3 件{% else %}正常借用{% endif %}</h2>
@@ -17,7 +21,7 @@
 <section class="content-panel detail-panel">
   <h2>分数明细</h2>
   <p class="help-text">90 分起正常借用，75–89 分每单最多 3 件，60–74 分每单限 1 件并由人工审批，低于 60 分暂停新预约。仍须遵守社团每单 {{ rules.max_items }} 件的上限。</p>
-  <p class="help-text">整单最后一件归还时计分。社团物品以管理员确认归还的时间为准，个人物品以通过验收的归还申请时间为准。异常归还暂不奖励。爽约、损坏和丢失经管理员核实后登记，扣分可申诉。</p>
+  <p class="help-text">整单按时归还后计入奖励。社团物品以管理员确认归还的时间为准，个人物品以通过验收的归还申请时间为准。异常归还暂不奖励。爽约、损坏和丢失经管理员核实后登记，扣分可申诉。</p>
   {% for entry in page %}
   <article class="plan-history">
     <div class="detail-heading"><h3>{{ entry.reason }}</h3><strong>{{ entry.before }} → {{ entry.score }} 分</strong></div>
@@ -35,6 +39,7 @@
   {% empty %}<p class="empty-copy">还没有计分记录。完成第一笔借用后，明细会显示在这里。</p>{% endfor %}
   {% include 'club/_pagination.html' %}
 </section>
+{% endif %}
 {% if is_manager %}
 <section class="content-panel detail-panel">
   <div class="detail-heading"><h2>待处理申诉</h2><a class="table-action" href="{% url 'rules' %}">调整计分规则</a></div>

@@ -21,19 +21,20 @@ class PersonalSharingTests(FixtureMixin, TestCase):
 
     def listing(self, **extra):
         return {"name": "个人微单", "category": self.category.pk, "location": "活动中心",
-                "inspection_mode": "simple", "windows-TOTAL_FORMS": 1, "windows-INITIAL_FORMS": 1,
-                "windows-0-start": self.start, "windows-0-end": self.end,
+                "inspection_mode": "simple", "start_date": self.start.date(), "end_date": self.end.date(),
                 "revision": self.camera.version, **extra}
 
     def test_publish_edit_picture_and_source_filters(self):
-        self.assertContains(self.client.get("/sharing/new/"), "添加共享时段")
+        self.assertContains(self.client.get("/sharing/new/"), "共享日期")
         response = self.client.post("/sharing/new/", self.listing(name="便携相机", owner=self.admin.pk,
             approval_mode="simple", picture=image_file(), accessories_text="充电线|1",
-            **{"windows-TOTAL_FORMS": 2, "windows-0-start": self.start, "windows-1-start": self.end,
-               "windows-1-end": self.end + timedelta(days=1)}))
+            end_date=(self.end + timedelta(days=1)).date()))
         item = Item.objects.get(name="便携相机")
         self.assertRedirects(response, f"/items/{item.pk}/")
-        self.assertEqual((item.owner, item.approval_mode, item.sharing_windows.count()), (self.other, "full", 2))
+        self.assertEqual((item.owner, item.approval_mode, item.sharing_windows.count()), (self.other, "full", 1))
+        window = item.sharing_windows.get()
+        self.assertEqual(window.start, self.start.replace(hour=0))
+        self.assertEqual(window.end, self.start.replace(hour=0) + timedelta(days=2))
         self.assertTrue(item.code.startswith("P-"))
         self.assertEqual(item.accessories.get().name, "充电线")
         self.assertContains(self.client.get("/sharing/"), "便携相机")
@@ -41,18 +42,18 @@ class PersonalSharingTests(FixtureMixin, TestCase):
         self.client.force_login(self.member)
         self.assertContains(self.client.get("/items/?source=personal"), "便携相机")
         self.assertNotContains(self.client.get("/items/?source=club"), "便携相机")
-        self.assertContains(self.client.get(f"/items/{item.pk}/"), "按此时段预约")
+        self.assertContains(self.client.get(f"/items/{item.pk}/"), "选择借用时间")
         response = self.client.get(f"/items/{item.pk}/cover/")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(b"".join(response.streaming_content))
         self.client.logout()
         self.assertEqual(self.client.get(f"/items/{item.pk}/cover/").status_code, 302)
 
-    def test_invalid_and_overlapping_windows_or_invalid_photos_not_saved(self):
-        for data in ({"windows-0-end": self.start}, {"windows-0-end": self.end + timedelta(minutes=5)},
-                     {"windows-TOTAL_FORMS": 2, "windows-1-start": self.start, "windows-1-end": self.end}):
+    def test_invalid_dates_or_invalid_photos_not_saved(self):
+        for data in ({"end_date": self.now.date()}, {"end_date": ""}, {"start_date": ""},
+                     {"start_date": self.now.date(), "end_date": "9999-12-31"}):
             response = self.client.post("/sharing/new/", self.listing(**data))
-            self.assertTrue(response.context["windows"].non_form_errors())
+            self.assertTrue(response.context["dates"].errors)
         file = image_file()
         file.file.write(b"bad data")
         file.seek(0)
@@ -60,11 +61,30 @@ class PersonalSharingTests(FixtureMixin, TestCase):
         self.assertTrue(response.context["form"].errors)
         self.assertEqual(self.other.shared_items.count(), 1)
 
+    def test_legacy_slots_preserved_until_dates_chosen(self):
+        second = SharingWindow.objects.create(item=self.camera, start=self.start + timedelta(days=7),
+                                              end=self.end + timedelta(days=7))
+        path = f"/sharing/{self.camera.pk}/edit/"
+        self.assertTrue(self.client.get(path).context["dates"].legacy)
+        response = self.client.post(path, self.listing(description="更新说明", start_date="", end_date=""))
+        self.assertEqual(response.status_code, 302)
+        self.assertCountEqual(self.camera.sharing_windows.all(), [self.window, second])
+        self.camera.refresh_from_db()
+        self.assertEqual(self.client.post(path, self.listing()).status_code, 302)
+        window = self.camera.sharing_windows.get()
+        self.assertEqual(window.end - window.start, timedelta(days=1))
+        for hour, minute in [(0, 0), (23, 45)]:
+            start = self.start.replace(hour=hour, minute=minute)
+            self.book(items=[self.camera], start=start, end=start + timedelta(minutes=15))
+        with self.assertRaises(s.BusinessError):
+            self.book(items=[self.camera], start=window.end, end=window.end + timedelta(minutes=15))
+
     def test_lender_only_edit_and_toggle(self):
         for actor in [self.member, self.admin]:
             self.client.force_login(actor)
             for action in ("edit", "toggle"):
-                self.assertEqual(self.client.post(f"/sharing/{self.camera.pk}/{action}/", self.listing()).status_code, 404)
+                response = self.client.post(f"/sharing/{self.camera.pk}/{action}/", self.listing())
+                self.assertEqual(response.status_code, 403 if actor == self.admin else 404)
         self.assertEqual(self.client.get(f"/items/{self.camera.pk}/edit/").status_code, 404)
         self.client.force_login(self.other)
         path = f"/sharing/{self.camera.pk}/edit/"
@@ -131,10 +151,9 @@ class PersonalSharingTests(FixtureMixin, TestCase):
         b.refresh_from_db()
         self.assertEqual(b.status, "completed")
 
-    def test_lender_only_approval_batch_exclusion_and_notice(self):
+    def test_lender_only_approval_and_notice(self):
         b = self.book(items=[self.camera])
         self.assertEqual((b.status, b.lender), ("pending", self.other))
-        self.assertEqual(s.fair_allocate(self.admin).results, [])
         for actor in [self.admin, self.member, self.third]:
             with self.assertRaises(PermissionDenied):
                 s.approve(actor, b.pk)
@@ -159,25 +178,24 @@ class PersonalSharingTests(FixtureMixin, TestCase):
         with self.assertRaises(s.BusinessError):
             s.submit(self.member, self.data([self.item]), "调整", booking_id=b.pk,
                      selection={"items": [self.item.pk], "start": self.start, "end": self.end})
-        self.assertEqual(s.credit_snapshot(), {})
         s.approve(self.other, b.pk)
-        self.assertEqual(s.credit_snapshot(), {})
         second = self.book(owner=self.third, items=[self.camera], wait=True)
         self.assertEqual(second.status, "waitlisted")
 
     def test_confirmed_commitment_survives_pause_and_blocks_window_reduction(self):
         b = s.approve(self.other, self.book(items=[self.camera]).pk)
         edit = f"/sharing/{self.camera.pk}/edit/"
-        response = self.client.post(edit, self.listing(**{"windows-0-end": self.end - timedelta(minutes=30)}))
+        response = self.client.post(edit, self.listing(start_date=self.now.date(), end_date=self.now.date()))
         self.assertContains(response, "必须覆盖已批准")
-        self.assertEqual(self.client.post(edit, self.listing(**{"windows-0-end": self.end + timedelta(minutes=30)})).status_code, 302)
+        response = self.client.post(edit, self.listing(end_date=(self.end + timedelta(days=1)).date()))
+        self.assertEqual(response.status_code, 302)
         self.camera.refresh_from_db()
         self.client.post(f"/sharing/{self.camera.pk}/toggle/", {"version": self.camera.version})
         self.client.force_login(self.third)
         self.assertEqual(self.client.get(f"/items/{self.camera.pk}/").status_code, 404)
         self.assertNotContains(self.client.get("/items/"), "个人微单")
         self.assertFalse(s.search(self.data([self.camera]), borrower_id=self.third.pk))
-        self.now = self.start - timedelta(minutes=10)
+        self.now = self.start - timedelta(minutes=31)
         checks = {str(self.camera.pk): {"confirmed": True}}
         with self.assertRaises(s.BusinessError):
             s.checkout(self.other, b.pk, b.version, checks)
@@ -211,7 +229,7 @@ class PersonalSharingTests(FixtureMixin, TestCase):
         self.client.force_login(self.other)
         s.request_return(self.member, loan.pk)
         b.refresh_from_db()
-        self.assertContains(self.client.get("/loans/"), "办理归还")
+        self.assertContains(self.client.get("/sharing/?tab=returns"), "办理归还")
         response = self.client.get(f"/photos/{photo.pk}/")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(b"".join(response.streaming_content))

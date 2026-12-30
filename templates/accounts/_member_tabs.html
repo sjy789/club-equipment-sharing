@@ -1,6 +1,7 @@
-<nav class="tab-bar sharing-tabs" aria-label="成员管理">
-  <a href="{% url 'members' %}" {% if request.resolver_match.url_name == 'members' %}class="active"{% endif %}>成员列表</a>
-  <a href="{% url 'registrations' %}" {% if request.resolver_match.url_name == 'registrations' and not history %}class="active"{% endif %}>注册审核 · {{ pending_registrations }}</a>
-  <a href="{% url 'registrations' %}?tab=history" {% if history %}class="active"{% endif %}>审核记录</a>
-  <a href="{% url 'invites' %}" {% if request.resolver_match.url_name == 'invites' %}class="active"{% endif %}>邀请码管理</a>
+<nav class="tab-bar manager-tabs" aria-label="成员管理">
+  <a href="{% url 'members' %}" {% if request.resolver_match.url_name == 'members' %}class="active" aria-current="page"{% endif %}>成员列表</a>
+  <a href="{% url 'registrations' %}" {% if request.resolver_match.url_name == 'registrations' and not history %}class="active" aria-current="page"{% endif %}>注册审核 · {{ pending_registrations }}</a>
+  <a href="{% url 'registrations' %}?tab=history" {% if history %}class="active" aria-current="page"{% endif %}>审核记录</a>
+  <a href="{% url 'invites' %}" {% if request.resolver_match.url_name == 'invites' %}class="active" aria-current="page"{% endif %}>邀请码管理</a>
+  <a href="{% url 'trust' %}" {% if request.resolver_match.url_name == 'trust' %}class="active" aria-current="page"{% endif %}>成员信用管理</a>
 </nav>

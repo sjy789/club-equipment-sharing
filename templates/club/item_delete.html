@@ -1,0 +1,27 @@
+{% extends 'workspace/base.html' %}
+{% block title %}删除物品 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading"><h1>删除物品</h1></div>
+<section class="content-panel detail-panel removal-panel">
+  <h2>{{ item.name }} · {{ item.code }}</h2>
+  <p class="help-text">{{ item.category.name }} · {{ item.location }}</p>
+  {% if blockers %}
+    <p class="notice-box warning-box">还有未结束的预约、候补或借还记录。请先处理以下记录，再删除物品。</p>
+    <ul class="category-list">
+      {% for b in blockers %}
+      <li><span>{{ b.number }} · {{ b.owner.name }} · {{ b.get_status_display }}</span>
+        <a class="table-action" href="{% url 'booking_detail' b.pk %}">查看预约</a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="prose">确认后，物品将从物品管理和学生物品库移除，无法再预约。历史借还记录会保留，原编号仍占用。</p>
+  {% endif %}
+  <p class="help-text">只想暂停借用？进入<a class="table-action" href="{% url 'item_edit' item.pk %}">编辑物品</a>，取消勾选“允许预约”并保存。</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ item.version }}">
+    <a class="secondary-button" href="{{ back }}">{% if blockers %}返回物品列表{% else %}取消{% endif %}</a>
+    {% if not blockers %}<button class="danger-button" name="confirm" value="delete" type="submit">确认删除</button>{% endif %}
+  </form>
+</section>
+{% endblock %}

@@ -139,7 +139,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
     def test_combo_approval_has_no_partial_occupancy(self):
         combo = self.book(items=[self.item, self.second])
         competitor = self.legacy_competitor(items=[self.second])
-        s.approve(self.admin, competitor.pk, override=True, reason="测试先行批准的冲突")
+        s.approve(self.admin, competitor.pk, reason="测试先行批准的冲突")
         with self.assertRaises(s.BusinessError):
             s.approve(self.admin, combo.pk)
         self.assertFalse(Occupancy.objects.filter(item=self.item, active=True).exists())
@@ -174,36 +174,6 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         choices = s.search(data)
         self.assertEqual(len({i.pk for i in choices[0]["items"]}), 2)
 
-    def test_category_fairness_does_not_mix_sports_with_camera(self):
-        past = self.approved(items=[self.ball], start=self.start + timedelta(days=1), end=self.end + timedelta(days=1))
-        candidate = self.book()
-        earlier = self.legacy_competitor()
-        self.assertEqual(s.fairness_info(candidate.proposed_plan)[0]["minutes"], 0)
-        self.assertEqual(s.fairness_blockers(candidate.proposed_plan), [])
-
-    def test_fairness_order_enforced_and_override_audited(self):
-        first = self.book()
-        self.now += timedelta(seconds=1)
-        second = self.legacy_competitor()
-        self.assertIn(first.number, s.fairness_blockers(second.proposed_plan))
-        with self.assertRaises(s.BusinessError):
-            s.approve(self.admin, second.pk)
-        with self.assertRaises(s.BusinessError):
-            s.approve(self.admin, second.pk, override=True)
-        b = s.approve(self.admin, second.pk, override=True, reason="社团紧急活动，已线下协商")
-        decision = b.current_plan.decisions.get()
-        self.assertIn(first.number, decision.fairness["overridden"])
-        self.assertTrue(Audit.objects.filter(reason__contains="线下协商").exists())
-
-    def test_fair_batch_snapshot_and_deterministic_results(self):
-        first = self.book()
-        self.now += timedelta(seconds=1)
-        self.legacy_competitor()
-        batch = s.fair_allocate(self.admin)
-        self.assertEqual(batch.results[0]["booking"], first.number)
-        self.assertEqual(batch.results[0]["result"], "已批准")
-        self.assertEqual(Occupancy.objects.filter(active=True).count(), 1)
-
     def test_note_edit_preserves_queue_and_stale_version_is_rejected(self):
         b = self.book()
         original_queue = b.queue_at
@@ -229,7 +199,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         original = b.current_plan
         b = s.submit(self.member, self.data([self.second]), "调整", selection={"items": [self.second.pk], "start": self.start, "end": self.end}, booking_id=b.pk, expected=b.version)
         competitor = self.legacy_competitor(items=[self.second])
-        s.approve(self.admin, competitor.pk, override=True, reason="测试新方案冲突")
+        s.approve(self.admin, competitor.pk, reason="测试新方案冲突")
         with self.assertRaises(s.BusinessError):
             s.approve(self.admin, b.pk, b.version)
         b.refresh_from_db()
@@ -427,9 +397,11 @@ class ClubPageTests(FixtureMixin, TestCase):
         fault = s.report_fault(self.admin, self.second.pk, "待核实")
         for user in [self.member, self.admin]:
             self.client.force_login(user)
-            paths = ["/workspace/", "/workspace/account/", "/items/", f"/items/{self.item.pk}/", "/bookings/", "/bookings/new/", "/bookings/new/?kind=flex", f"/bookings/{b.pk}/", "/loans/", "/notices/", "/faults/", "/faults/new/", "/statistics/"]
+            paths = ["/workspace/", "/workspace/account/", "/items/", f"/items/{self.item.pk}/", "/bookings/", f"/bookings/{b.pk}/", "/notices/", "/urgent/", "/faults/", "/faults/new/", "/statistics/"]
             if user == self.admin:
-                paths += ["/items/new/", f"/items/{self.item.pk}/edit/", "/categories/", "/members/", "/rules/", "/audits/", "/tasks/", "/fairness/", f"/faults/{fault.pk}/"]
+                paths += ["/loans/", "/items/new/", f"/items/{self.item.pk}/edit/", "/categories/", "/members/", "/rules/", "/audits/", "/tasks/", f"/faults/{fault.pk}/"]
+            else:
+                paths += ["/sharing/", "/bookings/new/", "/bookings/new/?kind=flex"]
             for path in paths:
                 with self.subTest(user=user.username, path=path):
                     self.assertEqual(self.client.get(path).status_code, 200)
@@ -437,7 +409,7 @@ class ClubPageTests(FixtureMixin, TestCase):
     def test_member_cannot_access_admin_or_other_records(self):
         b = self.approved(owner=self.other)
         self.client.force_login(self.member)
-        for path in ["/members/", "/rules/", "/audits/", "/tasks/", "/fairness/", "/items/new/", f"/bookings/{b.pk}/checkout/"]:
+        for path in ["/members/", "/rules/", "/audits/", "/tasks/", "/items/new/", f"/bookings/{b.pk}/checkout/"]:
             self.assertEqual(self.client.get(path).status_code, 403)
         self.assertEqual(self.client.get(f"/bookings/{b.pk}/").status_code, 404)
         self.assertEqual(self.client.post(f"/bookings/{b.pk}/", {"action": "cancel", "version": b.version}).status_code, 404)
@@ -520,7 +492,7 @@ class PostgresConcurrencyTests(FixtureMixin, TransactionTestCase):
             try:
                 actor = User.objects.get(pk=self.admin.pk)
                 barrier.wait(timeout=10)
-                s.approve(actor, booking_id, override=True, reason="并发测试")
+                s.approve(actor, booking_id, reason="并发测试")
                 return True
             except s.BusinessError:
                 return False

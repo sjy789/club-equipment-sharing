@@ -68,7 +68,8 @@ class Command(BaseCommand):
                     item.tags.add(tag)
                 items[item_code] = item
         for a, b in [("CAM-001", "CAM-002"), ("GUI-001", "GUI-002"), ("AUD-001", "AUD-002"), ("BALL-001", "BALL-002"), ("RAC-001", "RAC-002")]:
-            items[a].substitutes.add(items[b])
+            if not items[a].deleted_at and not items[b].deleted_at:
+                items[a].substitutes.add(items[b])
         today = timezone.localdate()
         def at(days, hour, minute=0):
             return timezone.make_aware(datetime.combine(today + timedelta(days=days), time(hour, minute)))

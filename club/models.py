@@ -1,4 +1,5 @@
 import uuid
+from datetime import time, timedelta
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -51,7 +52,17 @@ def cover_path(instance, filename):
     return f"covers/{uuid.uuid4().hex}.jpg"
 
 
+class CatalogManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Item(models.Model):
+    # Historical bookings, audit entries and backups still reference removed items.
+    objects = models.Manager()
+    catalog = CatalogManager()
+    deleted_at = models.DateTimeField(null=True, editable=False)
+
     class Status(models.TextChoices):
         NORMAL = "normal", "正常"
         CHECK = "check", "待检查"
@@ -113,6 +124,14 @@ class ItemPhoto(models.Model):
 class SharingWindow(models.Model):
     item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="sharing_windows")
     series = models.PositiveSmallIntegerField(null=True)
+
+    @property
+    def all_day(self):
+        return all(timezone.localtime(value).time() == time.min for value in (self.start, self.end))
+
+    @property
+    def last_date(self):
+        return timezone.localdate(self.end - timedelta(microseconds=1))
     start = models.DateTimeField()
     end = models.DateTimeField()
 
@@ -189,16 +208,24 @@ class Booking(models.Model):
         return self.proposed_plan
 
     @property
+    def record_plan(self):
+        if self.status in {"rejected", "cancelled", "expired"}:
+            return self.display_plan or self.plans.order_by("-number").first()
+        return self.display_plan
+
+    @property
     def handover_late(self):
         return self.status == "handover" and self.current_plan_id and self.current_plan.end <= timezone.now()
 
     @property
     def has_loss(self):
-        return self.loans.filter(lost=True).exists()
+        return any(loan.lost for loan in self.loans.all())
 
     @property
     def is_overdue(self):
-        return self.status == self.Status.IN_USE and self.current_plan and self.current_plan.end < timezone.now() and self.loans.filter(returned_at=None, return_requested_at=None).exists()
+        return (self.status == self.Status.IN_USE and self.current_plan and
+                self.current_plan.end <= timezone.now() and
+                any(not loan.returned_at and not loan.return_requested_at for loan in self.loans.all()))
 
 
 class Plan(models.Model):
@@ -266,6 +293,7 @@ class Credit(models.Model):
 
 
 class FairBatch(models.Model):
+    """Historical batch records only, retained for audit."""
     actor = models.ForeignKey(USER, on_delete=models.PROTECT)
     strategy = models.CharField(max_length=40, default="category-week-v1")
     snapshot = models.JSONField(default=dict)
@@ -298,7 +326,7 @@ class Loan(models.Model):
 
     @property
     def is_overdue(self):
-        return self.booking.status == "in_use" and not self.returned_at and not self.return_requested_at and self.plan.end < timezone.now()
+        return self.booking.status == "in_use" and not self.returned_at and not self.return_requested_at and self.plan.end <= timezone.now()
 
 
 class TrustEntry(models.Model):
@@ -388,3 +416,58 @@ class Audit(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+
+class UrgentRequest(models.Model):
+    class Status(models.TextChoices):
+        REVIEW = "review", "待审核"
+        NEGOTIATING = "negotiating", "协商中"
+        APPROVED = "approved", "已批准"
+        REJECTED = "rejected", "已拒绝"
+        WITHDRAWN = "withdrawn", "已撤回"
+        EXPIRED = "expired", "已失效"
+
+    OPEN = (Status.REVIEW, Status.NEGOTIATING)
+    applicant = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="urgent_requests")
+    item = models.ForeignKey(Item, on_delete=models.PROTECT)
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    reason = models.TextField(max_length=1500)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.REVIEW, db_index=True)
+    message = models.TextField(blank=True, max_length=500)
+    resolution = models.TextField(blank=True, max_length=500)
+    booking = models.OneToOneField(Booking, null=True, on_delete=models.PROTECT, related_name="urgent_source")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(end__gt=F("start")), name="urgent_positive_period"),
+            models.UniqueConstraint(fields=["applicant", "item", "start", "end"],
+                condition=Q(status__in=["review", "negotiating"]), name="unique_live_urgent_request"),
+        ]
+
+    @property
+    def is_open(self):
+        return self.status in self.OPEN
+
+    @property
+    def ready(self):
+        if self.status != self.Status.NEGOTIATING:
+            return False
+        conflicts = list(self.conflicts.all())
+        return bool(conflicts) and all(c.accepted_at for c in conflicts)
+
+
+class UrgentConflict(models.Model):
+    request = models.ForeignKey(UrgentRequest, on_delete=models.CASCADE, related_name="conflicts")
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT)
+    accepted_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["request", "plan"], name="unique_urgent_conflict")]
+
+
+class UrgentEvidence(models.Model):
+    request = models.ForeignKey(UrgentRequest, on_delete=models.CASCADE, related_name="evidence")
+    image = models.FileField(upload_to=private_photo_path)

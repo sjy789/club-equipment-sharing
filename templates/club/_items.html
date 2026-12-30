@@ -24,22 +24,29 @@
     <p>{{ item.brand }} {{ item.model }} {% if item.condition %} · {{ item.condition|truncatechars:24 }}{% endif %}</p>
     {% if item.min_trust or item.max_loan_hours %}<div class="tag-list">{% if item.min_trust %}<span>信用分 ≥ {{ item.min_trust }}</span>{% endif %}{% if item.max_loan_hours %}<span>最长 {{ item.max_loan_hours }} 小时</span>{% endif %}</div>{% endif %}
     {% if item.owner_id and item.bookable %}{% with w=item.upcoming.0 %}
-      {% if w %}<p class="period-label">共享时段<br>{{ w.start|date:'m-d H:i' }} 至 {{ w.end|date:'m-d H:i' }}{% if item.upcoming|length > 1 %} 等 {{ item.upcoming|length }} 段{% endif %}</p>
-      {% else %}<p>暂无后续共享时段</p>{% endif %}
+      {% if w %}<p class="period-label">共享日期<br>{% include 'club/_date_range.html' %}{% if item.upcoming|length > 1 %} 等 {{ item.upcoming|length }} 段{% endif %}</p>
+      {% else %}<p>暂无后续共享日期</p>{% endif %}
     {% endwith %}{% endif %}
     {% if mine %}<div class="tag-list">{% for tag in item.tags.all %}<span>{{ tag.name }}</span>{% endfor %}</div>{% endif %}
     <div class="item-card-bottom"><span>{{ item.location }}</span><a href="{% url 'item_detail' item.pk %}{% if day %}?date={{ day|date:'Y-m-d' }}{% endif %}">详情与时间表</a></div>
     {% if item.target_available == True %}<p class="availability good-text">目标时段可预约</p>{% elif item.target_available == False %}<p class="availability danger-text">目标时段不可预约，可查看其他方案</p>{% endif %}
-    {% if mine %}{% include 'club/_sharing_actions.html' %}{% else %}
+    {% if mine %}{% include 'club/_sharing_actions.html' %}
+    {% elif is_manager %}
+      {% if not item.owner_id %}<div class="catalog-actions"><a class="secondary-button" href="{% url 'item_edit' item.pk %}">编辑物品</a>
+      <a class="danger-button" href="{% url 'item_delete' item.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">删除物品</a></div>{% endif %}
+    {% else %}
     <div class="catalog-actions">
       {% if item.can_book %}<a class="primary-button" href="{% url 'booking_new' %}?item={{ item.pk }}&amp;date={{ day|date:'Y-m-d' }}{% if item.target_available %}&amp;start={{ selected_period.0|date:'Y-m-d\TH:i' }}&amp;end={{ selected_period.1|date:'Y-m-d\TH:i' }}{% endif %}">{% if item.day_color == 'full' or item.day_color == 'muted' or item.target_available == False %}选其他时间{% else %}预约{% endif %}</a>{% endif %}
+      {% if item.can_book and not item.owner_id and item.day_busy %}
+        <a class="table-action urgent-link" href="{% url 'urgent_new' %}?item={{ item.pk }}&amp;date={{ day|date:'Y-m-d' }}">紧急预约</a>
+      {% endif %}
       {% include 'club/_favorite.html' with catalog=True %}
     </div>{% endif %}
   </div>
 </article>
 {% empty %}
 <div class="empty-state content-panel">
-  {% if mine %}<h2>还没有发布个人物品</h2><p>选择一件愿意出借的物品，设置交接地点和共享时段。</p>
+  {% if mine %}<h2>还没有发布个人物品</h2><p>选择一件愿意出借的物品，设置交接地点和共享日期。</p>
   <a class="secondary-button" href="{% url 'sharing_new' %}">发布第一件物品</a>
   {% else %}<h2>暂未找到符合条件的物品</h2><p>试试修改搜索词或筛选条件。</p>{% endif %}
 </div>

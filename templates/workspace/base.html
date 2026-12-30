@@ -1,32 +1,23 @@
 {% extends 'base.html' %}
 {% block body_class %}workspace-page{% if show_welcome %} has-intro{% endif %}{% endblock %}
+{% load club_tags %}
 {% block content %}
+{% workspace_navigation as navigation %}
 <a class="skip-link" href="#workspace-main">跳到主要内容</a>
 <div class="workspace-shell" data-workspace-shell>
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-name">CLUBSHARE<span>社团共享物品管理</span></span></a>
     <div class="sidebar-label">工作空间 <span>WORKSPACE</span></div>
     <nav class="sidebar-nav" aria-label="工作台导航">
-      <a href="{% url 'dashboard' %}" class="nav-item {% if active_page == 'dashboard' %}is-active{% endif %}" {% if active_page == 'dashboard' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>我的工作台{% if active_page == "dashboard" %}<span class="nav-indicator"></span>{% endif %}</a>
-      <a href="{% url 'items' %}" class="nav-item {% if active_page == 'items' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg>共享物品库</a>
-      <a href="{% url 'booking_new' %}" class="nav-item {% if active_page == 'new' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg>新建预约</a>
-      <a href="{% url 'bookings' %}" class="nav-item {% if active_page == 'bookings' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>{% if is_manager %}审批与预约{% else %}我的预约{% endif %}</a>
-      <a href="{% url 'loans' %}" class="nav-item {% if active_page == 'loans' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>{% if is_manager %}借还管理{% else %}借还记录{% endif %}</a>
-      <a href="{% url 'notices' %}" class="nav-item {% if active_page == 'notices' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>消息中心{% if unread_count %}<span class="nav-count">{{ unread_count }}</span>{% endif %}</a>
-      <a href="{% url 'sharing' %}" class="nav-item {% if active_page == 'sharing' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>我的共享{% if lending_pending %}<span class="nav-count">{{ lending_pending }}</span>{% endif %}</a>
-      <a href="{% url 'trust' %}" class="nav-item {% if active_page == 'trust' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>信用分</a>
-      <a href="{% url 'faults' %}" class="nav-item {% if active_page == 'faults' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>异常与维修</a>
-      <a href="{% url 'statistics' %}" class="nav-item {% if active_page == 'statistics' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>使用统计</a>
-      {% if is_manager %}
-      <a href="{% url 'fairness' %}" class="nav-item {% if active_page == 'fairness' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>公平分配</a>
-      <a href="{% url 'members' %}" class="nav-item {% if active_page == 'members' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>成员管理{% if pending_registrations %}<span class="nav-count">{{ pending_registrations }}</span>{% endif %}</a>
-      <a href="{% url 'audits' %}" class="nav-item {% if active_page == 'audits' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>操作审计</a>
-      <a href="{% url 'rules' %}" class="nav-item {% if active_page == 'rules' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>业务规则</a>
-      <a href="{% url 'tasks' %}" class="nav-item {% if active_page == 'tasks' %}is-active{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>通知任务</a>
-      {% endif %}
-      <a href="{% url 'account' %}" class="nav-item {% if active_page == 'account' %}is-active{% endif %}" {% if active_page == 'account' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>账号设置</a>
+      {% for page_name, label, icon, badge in navigation.links %}
+      <a href="{% url page_name %}" class="nav-item{% if navigation.section == page_name %} is-active{% endif %}"
+         {% if navigation.section == page_name %}aria-current="page"{% endif %}>
+        <svg class="icon" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>{{ label }}
+        {% if badge %}<span class="nav-count">{{ badge }}</span>{% endif %}
+        {% if page_name == 'dashboard' and navigation.section == page_name %}<span class="nav-indicator"></span>{% endif %}
+      </a>
+      {% endfor %}
     </nav>
-    <div class="sidebar-note"><span class="tiny-square"></span><p>好工具，让想法<br>向前一步。</p><span>MAKE ROOM FOR IDEAS.</span><div class="sidebar-note-grid" aria-hidden="true"></div></div>
     <div class="sidebar-account"><span class="avatar">{{ user.name|first }}</span><div><strong>{{ user.name }}</strong><span>{{ user.get_role_display }}</span></div><form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="icon-button" aria-label="退出登录" title="退出登录"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button></form></div>
   </aside>
   <div class="workspace-body">
@@ -34,6 +25,15 @@
     <main id="workspace-main" class="workspace-main" tabindex="-1">
       {% for message in messages %}<p class="success-message {{ message.tags }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>{{ message }}</p>{% endfor %}
       {% if user.must_change_password %}<div class="notice-box warning-box" role="status">你正在使用管理员生成的临时密码。请先在下方设置自己的新密码，再继续使用社团共享物品服务。</div>{% endif %}
+      {% if is_manager and navigation.section == "members" %}
+        {% include "accounts/_member_tabs.html" %}
+      {% elif navigation.tabs %}
+        <nav class="tab-bar manager-tabs" aria-label="{{ navigation.label }}">
+          {% for page_name, label in navigation.tabs %}
+          <a href="{% url page_name %}" {% if navigation.current == page_name %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        </nav>
+      {% endif %}
       {% block workspace_content %}{% endblock %}
       <footer class="workspace-footer"><span>CLUBSHARE · 让每一次探索都有支持</span><span>SHARE MORE. CREATE MORE.</span></footer>
     </main>

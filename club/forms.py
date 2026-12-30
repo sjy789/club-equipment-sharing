@@ -1,9 +1,9 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.forms import BaseFormSet, formset_factory
+from django.forms import formset_factory
 from django.utils import timezone
 from accounts.forms import StudentIDField
 from accounts.models import User
@@ -24,7 +24,7 @@ class ReservationForm(forms.Form):
             self.fields["items"].queryset = inventory
 
     purpose = forms.CharField(label="借用用途", max_length=300, widget=forms.TextInput(attrs={"placeholder": "例如：周末社团活动拍摄"}))
-    items = forms.ModelMultipleChoiceField(label="借用物品", queryset=Item.objects.all(), widget=forms.CheckboxSelectMultiple())
+    items = forms.ModelMultipleChoiceField(label="借用物品", queryset=Item.catalog.all(), widget=forms.CheckboxSelectMultiple())
     start = forms.DateTimeField(label="开始时间", widget=LocalDateTime())
     end = forms.DateTimeField(label="约定归还时间", widget=LocalDateTime())
     substitute = forms.BooleanField(label="接受同一出借方提供的同等替代物品", required=False)
@@ -52,7 +52,7 @@ class DemandForm(forms.Form):
             self.fields["item"].queryset = inventory
 
     category = forms.ModelChoiceField(label="类别", queryset=Category.objects.all())
-    item = forms.ModelChoiceField(label="优先物品（可选）", queryset=Item.objects.all(), required=False)
+    item = forms.ModelChoiceField(label="优先物品（可选）", queryset=Item.catalog.all(), required=False)
     quantity = forms.IntegerField(label="数量", min_value=1, max_value=10, initial=1)
     tags = forms.ModelMultipleChoiceField(label="必需规格标签", queryset=Tag.objects.all(), required=False)
     models = forms.CharField(label="允许型号（英文逗号分隔，可留空）", max_length=500, required=False)
@@ -111,7 +111,7 @@ class ItemForm(EquipmentForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["substitutes"].queryset = Item.objects.filter(owner=None).exclude(pk=self.instance.pk)
+        self.fields["substitutes"].queryset = Item.catalog.filter(owner=None).exclude(pk=self.instance.pk)
         if self.instance.status != Item.Status.LOST:
             self.fields["status"].choices = [(key, label) for key, label in Item.Status.choices if key != Item.Status.LOST]
         else:
@@ -149,45 +149,47 @@ class SharingForm(EquipmentForm):
             self.initial["inspection_mode"] = Item.Mode.SIMPLE
 
 
-class WeeklyWindow(WindowForm):
-    weeks = forms.IntegerField(label="连续周数", min_value=1, max_value=26, initial=1, required=False)
+class SharingDates(forms.Form):
+    start_date = forms.DateField(label="开始日期", widget=forms.DateInput(
+        format="%Y-%m-%d", attrs={"type": "date"}))
+    end_date = forms.DateField(label="结束日期", widget=forms.DateInput(
+        format="%Y-%m-%d", attrs={"type": "date"}))
 
-
-class SharingWindowForms(BaseFormSet):
-    def __init__(self, *args, slot_minutes, **kwargs):
-        self.slot_minutes = slot_minutes
+    def __init__(self, *args, existing=(), **kwargs):
+        self.existing = list(existing)
+        self.legacy = bool(self.existing) and not (
+            len(self.existing) == 1 and self.existing[0].all_day)
         super().__init__(*args, **kwargs)
+        if self.legacy:
+            # Editing a description must not silently open gaps in old schedules.
+            self.fields["start_date"].required = self.fields["end_date"].required = False
+        elif self.existing:
+            window = self.existing[0]
+            self.initial.update(start_date=timezone.localdate(window.start), end_date=window.last_date)
+        self.fields["end_date"].widget.attrs["min"] = timezone.localdate().isoformat()
 
     def clean(self):
-        if any(self.errors):
-            return
-        self.intervals = []
-        self.series = {}
-        for index, row in enumerate(self.forms):
-            if not row.cleaned_data:
-                continue
-            start, end = row.cleaned_data["start"], row.cleaned_data["end"]
-            if end <= start or end <= timezone.now():
-                raise ValidationError("结束时间必须晚于开始时间，且不能已过期。")
-            for point in (timezone.localtime(start), timezone.localtime(end)):
-                if point.second or point.microsecond or (point.hour * 60 + point.minute) % self.slot_minutes:
-                    raise ValidationError(f"共享时段请对齐到 {self.slot_minutes} 分钟刻度。")
-            for week in range(row.cleaned_data.get("weeks") or 1):
-                try:
-                    interval = start + timedelta(weeks=week), end + timedelta(weeks=week)
-                except OverflowError:
-                    raise ValidationError("共享日期超出可用范围。")
-                self.intervals.append(interval)
-                self.series[interval] = index
-        self.intervals.sort()
-        if not self.intervals:
-            raise ValidationError("至少填写一个可共享时段。")
-        if any(a[1] > b[0] for a, b in zip(self.intervals, self.intervals[1:])):
-            raise ValidationError("共享时段不能重叠，请合并或修改时间。")
-
-
-SharingWindows = formset_factory(WeeklyWindow, formset=SharingWindowForms, extra=0, min_num=1,
-                                 max_num=10, validate_min=True, validate_max=True)
+        data = super().clean()
+        if self.errors:
+            return data
+        first, last = data.get("start_date"), data.get("end_date")
+        if self.legacy and not first and not last:
+            return data
+        if not first or not last:
+            raise ValidationError("请同时填写开始日期和结束日期。")
+        if last < first:
+            raise ValidationError("结束日期不能早于开始日期。")
+        if last < timezone.localdate():
+            raise ValidationError("结束日期不能早于今天。")
+        try:
+            start = timezone.make_aware(datetime.combine(first, time.min))
+            end = timezone.make_aware(datetime.combine(last + timedelta(days=1), time.min))
+        except OverflowError:
+            raise ValidationError("请选择有效的共享日期。")
+        if not self.existing or len(self.existing) != 1 or (
+                start, end) != (self.existing[0].start, self.existing[0].end):
+            data["interval"] = (start, end)
+        return data
 
 
 class CategoryForm(forms.ModelForm):
@@ -200,25 +202,25 @@ class TagForm(forms.ModelForm):
     class Meta:
         model = Tag
         fields = ["name"]
+        labels = {"name": "标签名称"}
+        error_messages = {"name": {"unique": "该标签名称已存在，请更换名称。"}}
 
 
 class RuleForm(forms.ModelForm):
     class Meta:
         model = Rule
-        fields = ["name", "handling_open", "handling_close", "max_days", "advance_days", "max_items", "pickup_early_minutes", "reminder_minutes", "waitlist_cooldown_minutes", "max_photos", "photo_mb",
+        fields = ["name", "max_days", "advance_days", "max_items", "pickup_early_minutes", "reminder_minutes", "waitlist_cooldown_minutes", "max_photos", "photo_mb",
                   "reward", "no_show", "late", "very_late", "damage", "loss"]
-        labels = {"name": "社团名称", "handling_open": "个人物品办理开始（小时）", "handling_close": "个人物品办理结束（小时）", "max_days": "单次最长借用天数", "advance_days": "最多提前预约天数", "max_items": "每单主物品数量上限", "pickup_early_minutes": "允许提前领用（分钟）", "reminder_minutes": "到期前提醒（分钟）", "waitlist_cooldown_minutes": "候补机会提醒冷却（分钟）", "max_photos": "每份检查记录照片上限", "photo_mb": "单张照片上限（MB）"}
+        labels = {"name": "社团名称", "max_days": "单次最长借用天数", "advance_days": "最多提前预约天数", "max_items": "每单主物品数量上限", "pickup_early_minutes": "允许提前领用（分钟）", "reminder_minutes": "到期前提醒（分钟）", "waitlist_cooldown_minutes": "候补机会提醒冷却（分钟）", "max_photos": "每份检查记录照片上限", "photo_mb": "单张照片上限（MB）"}
 
     def clean(self):
         data = super().clean()
-        bounds = {"handling_open": (0, 23), "handling_close": (1, 24), "max_days": (1, 30),
+        bounds = {"max_days": (1, 30),
                   "advance_days": (1, 365), "max_items": (1, 10), "pickup_early_minutes": (0, 120),
                   "reminder_minutes": (1, 1440), "waitlist_cooldown_minutes": (1, 1440), "max_photos": (1, 12), "photo_mb": (1, 10)}
         for key, (low, high) in bounds.items():
             if data.get(key) is not None and not low <= data[key] <= high:
                 self.add_error(key, f"允许范围 {low}—{high}。")
-        if data.get("handling_open", 0) >= data.get("handling_close", 24):
-            self.add_error("handling_close", "办理结束必须晚于开始。")
         return data
 
 

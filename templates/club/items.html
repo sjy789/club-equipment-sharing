@@ -1,14 +1,13 @@
-{% extends 'workspace/base.html' %}{% block title %}物品库 · CLUBSHARE{% endblock %}{% block workspace_content %}
+{% extends 'workspace/base.html' %}{% block title %}{{ page_title }} · CLUBSHARE{% endblock %}{% block workspace_content %}
 <div class="page-heading">
-  <div><h1>共享物品库</h1><p>查看{% if day == today %}今天{% else %}{{ day|date:"m月d日" }}{% endif %}的预约情况，已占用时段包含待审核申请。</p></div>
+  <div><h1>{% if is_manager %}物品管理{% else %}共享物品库{% endif %}</h1><p>查看{% if day == today %}今天{% else %}{{ day|date:"m月d日" }}{% endif %}的预约情况，已占用时段包含待审核申请。</p></div>
   <div class="button-row">
-    {% if is_manager %}<a class="secondary-button" href="{% url 'categories' %}">类别与规格</a><a class="secondary-button" href="{% url 'item_new' %}">新增社团物品</a>{% endif %}
-    <a class="primary-button" href="{% url 'booking_new' %}?date={{ day|date:'Y-m-d' }}">新建预约</a>
+    {% if is_manager %}<a class="primary-button" href="{% url 'item_new' %}">新增社团物品</a>{% endif %}
   </div>
 </div>
 <form method="get" class="filter-bar catalog-search" data-quarter-hours>
 <label>查看日期<input type="date" name="date" value="{{ day|date:'Y-m-d' }}"></label>
-<label>搜索<input name="q" placeholder="名称、编号或物主" value="{{ request.GET.q }}"></label><label>物品归属<select name="source"><option value="">所有物品</option><option value="club" {% if request.GET.source == 'club' %}selected{% endif %}>社团物品</option><option value="personal" {% if request.GET.source == 'personal' %}selected{% endif %}>个人共享</option><option value="favorites" {% if request.GET.source == 'favorites' %}selected{% endif %}>已收藏</option></select></label><label>类别<select name="category"><option value="">全部类别</option>{% for c in categories %}<option value="{{ c.pk }}" {% if request.GET.category == c.pk|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label><button class="primary-button">筛选</button>
+<label>搜索<input name="q" placeholder="名称、编号或物主" value="{{ request.GET.q }}"></label><label>物品归属<select name="source"><option value="">所有物品</option><option value="club" {% if request.GET.source == 'club' %}selected{% endif %}>社团物品</option><option value="personal" {% if request.GET.source == 'personal' %}selected{% endif %}>个人共享</option>{% if not is_manager %}<option value="favorites" {% if request.GET.source == 'favorites' %}selected{% endif %}>已收藏</option>{% endif %}</select></label><label>类别<select name="category"><option value="">全部类别</option>{% for c in categories %}<option value="{{ c.pk }}" {% if request.GET.category == c.pk|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label><button class="primary-button">筛选</button>
 <details class="extra-options" {% if request.GET.start or request.GET.end or request.GET.status or request.GET.tag %}open{% endif %}>
 <summary>更多筛选</summary><div class="extra-filters">
 <label>状态<select name="status"><option value="">全部状态</option>{% for value,label in statuses %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><label>规格<select name="tag"><option value="">全部标签</option>{% for t in tags %}<option value="{{ t.pk }}" {% if request.GET.tag == t.pk|stringformat:'s' %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label><div class="date-pair" data-period><label>开始<input type="datetime-local" step="900" name="start" value="{{ request.GET.start }}"></label><label>归还<input type="datetime-local" step="900" name="end" value="{{ request.GET.end }}"></label></div><label class="checkbox-label"><input type="checkbox" name="available" value="1" {% if request.GET.available %}checked{% endif %}>仅看该时段可预约的物品</label></div></details></form>

@@ -1,1 +1,63 @@
-{% extends 'workspace/base.html' %}{% block title %}类别与规格 · CLUBSHARE{% endblock %}{% block workspace_content %}<div class="page-heading"><div><p class="eyebrow">A PLACE FOR EVERY GOOD THING.</p><h1>类别与规格<span class="accent-text">。</span></h1></div><a class="secondary-button" href="{% url 'items' %}">返回物品库</a></div><div class="detail-columns"><section class="content-panel detail-panel"><h2>物品类别</h2><ul class="category-list">{% for c in categories %}<li><span>{{ c.name }} <small>{{ c.code }}</small></span><a class="table-action" href="?edit={{ c.pk }}">编辑</a></li>{% endfor %}</ul><h3>规格标签</h3><div class="tag-list">{% for tag in tags %}<a href="?tag_edit={{ tag.pk }}">{{ tag.name }}</a>{% endfor %}</div><p class="help-text">点击标签可以编辑名称；在物品编辑页关联规格与替代关系。</p><form method="post" class="business-form">{% csrf_token %}<input name="action" type="hidden" value="tag">{% include "club/_fields.html" with form=tag_form %}<button class="secondary-button">保存规格标签</button></form></section><section class="content-panel detail-panel"><h2>新增 / 编辑类别</h2><form method="post" class="business-form">{% csrf_token %}{% include 'club/_fields.html' %}<button class="primary-button">保存类别</button></form></section></div>{% endblock %}
+{% extends 'workspace/base.html' %}
+{% block title %}类别与规格 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading"><h1>类别与规格</h1></div>
+<div class="detail-columns">
+  <section class="content-panel detail-panel">
+    <h2>物品类别</h2>
+    <ul class="category-list">
+      {% for c in categories %}
+      <li><span>{{ c.name }} <small>{{ c.code }}</small></span>
+        <a class="table-action" href="?edit={{ c.pk }}#category-editor">编辑</a>
+      </li>
+      {% endfor %}
+    </ul>
+    <h3 id="category-editor">{% if form.instance.pk %}编辑类别{% else %}新增类别{% endif %}</h3>
+    <form method="post" class="business-form" action="{% url 'categories' %}{% if form.instance.pk %}?edit={{ form.instance.pk }}{% endif %}">
+      {% csrf_token %}
+      {% include 'club/_fields.html' %}
+      <div class="button-row">
+        <button class="primary-button">保存类别</button>
+        {% if form.instance.pk %}<a class="secondary-button" href="{% url 'categories' %}">取消</a>{% endif %}
+      </div>
+    </form>
+  </section>
+  <section class="content-panel detail-panel" id="tag-editor">
+    <h2>规格标签</h2>
+    <p class="help-text">选择标签可改名或删除。物品与标签的关联可在物品编辑页调整。</p>
+    <div class="tag-list tag-choices">
+      {% for tag in tags %}
+      <a href="?tag_edit={{ tag.pk }}#tag-editor" {% if tag.pk == editing_tag.pk %}aria-current="true"{% endif %}>{{ tag.name }}</a>
+      {% empty %}<p class="empty-copy">暂无标签，可在下方新增。</p>{% endfor %}
+    </div>
+    <div class="tag-editor-body">
+      {% if editing_tag %}
+      {% with count=editing_tag.item_set.count %}
+      <h3>编辑标签「{{ original_name }}」</h3>
+      <p class="help-text">已关联 {{ count }} 件物品。改名后，关联物品会同步显示新名称。</p>
+      {% if delete_error %}<p class="notice-box error-box" role="alert">{{ delete_error }}</p>{% endif %}
+      <form id="delete-tag" method="post" action="?tag_edit={{ editing_tag.pk }}"
+            data-confirm="确定删除标签「{{ original_name }}」？将解除与 {{ count }} 件物品的关联，物品和预约记录会保留。">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="delete_tag">
+        <input type="hidden" name="original_name" value="{{ original_name }}">
+      </form>
+      {% endwith %}
+      {% else %}<h3>新增标签</h3>{% endif %}
+      <form method="post" class="business-form" action="{% url 'categories' %}{% if editing_tag %}?tag_edit={{ editing_tag.pk }}{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="tag">
+        {% if editing_tag %}<input type="hidden" name="original_name" value="{{ original_name }}">{% endif %}
+        {% include 'club/_fields.html' with form=tag_form %}
+        <div class="button-row">
+          {% if editing_tag %}
+          <button type="submit" class="primary-button">保存修改</button>
+          <a class="secondary-button" href="{% url 'categories' %}#tag-editor">取消</a>
+          <button type="submit" form="delete-tag" class="danger-button">删除标签</button>
+          {% else %}<button type="submit" class="primary-button">新增标签</button>{% endif %}
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

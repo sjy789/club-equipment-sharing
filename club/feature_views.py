@@ -33,6 +33,7 @@ def trust_page(request):
                 if action in {"appeal", "restore", "uphold"}:
                     entries = TrustEntry.objects.select_for_update()
                     if action == "appeal":
+                        s.require_student(user)
                         entries = entries.filter(member=user)
                     else:
                         s.manager(user)
@@ -43,7 +44,7 @@ def trust_page(request):
                         trust.resolve(user, entry, reason, action == "restore")
                 elif action == "manage":
                     s.manager(user)
-                    member = get_object_or_404(User, pk=positive_id(data.get("member")), membership="approved")
+                    member = get_object_or_404(User, pk=positive_id(data.get("member")), role=User.Role.MEMBER, membership="approved")
                     kind = data.get("kind")
                     nonce = data.get("nonce", "")
                     if not nonce.isalnum() or len(nonce) != 32:
@@ -60,17 +61,18 @@ def trust_page(request):
         except s.BusinessError as error:
             messages.error(request, str(error))
         return redirect("trust")
-    points = trust.score(user.pk)
+    points = views.student_score(user)
     members = pending = None
     if manager:
         latest = TrustEntry.objects.filter(member_id=OuterRef("pk")).values("score")[:1]
-        members = User.objects.filter(membership="approved").exclude(pk=user.pk).annotate(
+        members = User.objects.filter(membership="approved", role=User.Role.MEMBER).annotate(
             points=Subquery(latest)).order_by("display_name", "username")
         pending = TrustEntry.objects.exclude(appeal="").filter(reviewer=None).select_related("member", "booking")
-    return views.output(request, "club/trust.html", "信用分", active_page="trust",
+    return views.output(request, "club/trust.html", "成员信用管理" if manager else "信用分",
+        active_page="members" if manager else "trust",
         points=points, rules=s.rule(), members=members,
         pending=pending, nonce=secrets.token_hex(16),
-        page=views.paginate(request, user.trust_entries.select_related("booking", "reviewer")))
+        page=None if manager else views.paginate(request, user.trust_entries.select_related("booking", "reviewer")))
 
 
 @views.page
@@ -83,7 +85,7 @@ def gallery(request, pk, photo_id):
         raise Http404
 
 
-@views.page
+@views.student_page
 @require_POST
 def favorite(request, pk):
     item = get_object_or_404(views.visible_items(request.user), pk=pk)

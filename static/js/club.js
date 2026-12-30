@@ -1,5 +1,17 @@
 (() => {
   'use strict';
+  const sharingDates = document.querySelector('[data-sharing-dates]');
+  if (sharingDates) {
+    const start = sharingDates.querySelector('[name=start_date]');
+    const end = sharingDates.querySelector('[name=end_date]');
+    const today = end.min;
+    function syncDates() {
+      end.min = start.value > today ? start.value : today;
+      if (start.value && (!end.value || end.value < end.min)) end.value = end.min;
+    }
+    start.addEventListener('change', syncDates);
+    if (start.value > today) end.min = start.value;
+  }
   document.querySelectorAll('[data-photo-preview]').forEach(container => {
     const input = container.closest('form').elements.namedItem(container.dataset.photoPreview);
     input.addEventListener('change', () => {
@@ -67,3 +79,11 @@
     });
   });
 })();
+
+const urgentPeriods = document.querySelector(".urgent-periods");
+if (urgentPeriods) {
+  const selectedItem = urgentPeriods.closest("form").elements.namedItem("item");
+  selectedItem.addEventListener("change", () => {
+    urgentPeriods.hidden = selectedItem.value !== urgentPeriods.dataset.item;
+  });
+}

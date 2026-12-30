@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 from . import views, feature_views
 
 urlpatterns = [
@@ -14,6 +14,7 @@ urlpatterns = [
     path("items/new/", views.item_edit, name="item_new"),
     path("items/<int:pk>/", views.item_detail, name="item_detail"),
     path("items/<int:pk>/edit/", views.item_edit, name="item_edit"),
+    path("items/<int:pk>/delete/", views.item_delete, name="item_delete"),
     path("categories/", views.categories, name="categories"),
     path("bookings/", views.bookings, name="bookings"),
     path("bookings/new/", views.booking_new, name="booking_new"),
@@ -25,7 +26,7 @@ urlpatterns = [
     path("loans/<int:pk>/return/", views.return_item, name="return_item"),
     path("loans/<int:pk>/materials/", views.supplement, name="supplement"),
     path("photos/<int:pk>/", views.photo, name="photo"),
-    path("fairness/", views.fairness, name="fairness"),
+    path("urgent/", include("club.urgent_urls")),
     path("faults/", views.faults, name="faults"),
     path("faults/new/", views.fault_new, name="fault_new"),
     path("faults/<int:pk>/", views.fault_detail, name="fault_detail"),

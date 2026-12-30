@@ -1,8 +1,13 @@
-{% extends 'workspace/base.html' %}{% block title %}{{ page_title }} · CLUBSHARE{% endblock %}{% block workspace_content %}<div class="page-heading"><div><h1>{{ page_title }}</h1></div><a class="primary-button" href="{% url 'booking_new' %}">新建预约</a></div>
-{% if is_manager %}<div class="tab-bar">
-<a href="?" {% if not request.GET.status and not request.GET.approvals %}class="active"{% endif %}>全部</a>
-<a href="?approvals=1" {% if request.GET.approvals %}class="active"{% endif %}>待审核</a>
-<a href="?status=approved" {% if request.GET.status == 'approved' %}class="active"{% endif %}>待借出</a>
-<a href="{% url 'loans' %}?status=active">待归还</a>
-</div>{% endif %}
-<form class="filter-bar" method="get"><label>搜索<input name="q" value="{{ request.GET.q }}" placeholder="用途、成员或物品编号"></label><label>状态<select name="status"><option value="">全部状态</option>{% for value,label in statuses %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>{% if request.GET.approvals %}<input type="hidden" name="approvals" value="1">{% endif %}<details class="extra-options" {% if request.GET.start or request.GET.end %}open{% endif %}><summary>按日期筛选</summary><div class="extra-filters"><label>使用开始日期<input type="date" name="start" value="{{ request.GET.start }}"></label><label>使用结束日期<input type="date" name="end" value="{{ request.GET.end }}"></label></div></details><button class="primary-button">查询</button></form><section class="content-panel">{% include 'club/_booking_table.html' with bookings=page %}</section>{% include 'club/_pagination.html' %}{% endblock %}
+{% extends 'workspace/base.html' %}{% block title %}{{ page_title }} · CLUBSHARE{% endblock %}{% block workspace_content %}<div class="page-heading">
+  <h1>{{ page_title }}</h1>
+  {% if not is_manager %}<a class="secondary-button" href="{% url 'urgent' %}">紧急预约与协商</a>{% endif %}
+  {% if is_manager %}
+  <div class="button-row booking-shortcuts">
+    <a href="?" {% if not request.GET.status and not request.GET.approvals %}aria-current="page"{% endif %}>全部</a>
+    <a href="?approvals=1" {% if request.GET.approvals %}aria-current="page"{% endif %}>待审核</a>
+    <a href="?status=approved" {% if request.GET.status == 'approved' %}aria-current="page"{% endif %}>待借出</a>
+    <a href="{% url 'loans' %}?status=active">待归还</a>
+  </div>
+  {% endif %}
+</div>
+<form class="filter-bar" method="get"><label>搜索<input name="q" value="{{ request.GET.q }}" placeholder="物品名称、编号或用途"></label><label>状态<select name="status"><option value="">全部状态</option>{% for value,label in statuses %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>{% if request.GET.approvals %}<input type="hidden" name="approvals" value="1">{% endif %}<details class="extra-options" {% if request.GET.start or request.GET.end %}open{% endif %}><summary>按日期筛选</summary><div class="extra-filters"><label>使用开始日期<input type="date" name="start" value="{{ request.GET.start }}"></label><label>使用结束日期<input type="date" name="end" value="{{ request.GET.end }}"></label></div></details><button class="primary-button">查询</button></form><section class="content-panel">{% include 'club/_booking_table.html' with bookings=page %}</section>{% include 'club/_pagination.html' %}{% endblock %}

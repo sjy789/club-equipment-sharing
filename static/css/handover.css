@@ -1,6 +1,6 @@
 .score-summary { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap:28px; align-items:center; background:linear-gradient(115deg,#e1f6f2,#fff 78%); }
 .score-summary strong { font:600 58px/1.2 system-ui,sans-serif; color:#115963; letter-spacing:-.05em; }
-.score-summary p,.handover p,.period-tip,.renewal p { color:#456870; font-size:14px; line-height:1.8; }
+.score-summary p,.handover p { color:#456870; font-size:14px; line-height:1.8; }
 .score-summary h2,.score-summary h3 { margin:8px 0; }
 .score-rules { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 20px; }
 .score-rules span { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid #ccdfdf; font-size:14px; }
@@ -16,7 +16,7 @@
 .status-pill + .status-pill { margin:4px 0 0 4px; }
 .handover .warning-box { color:#744906; }
 form[data-trust-entry] [hidden] { display:none; }
-.handover summary,.loan-record summary,.renewal summary,.plan-history summary { color:#196c7b; font-size:14px; cursor:pointer; padding:12px 0; }
+.handover summary,.loan-record summary,.plan-history summary { color:#196c7b; font-size:14px; cursor:pointer; padding:12px 0; }
 .handover details,.loan-record details,.plan-history details { margin:10px 0; }
 .handover form,.loan-record form { margin:12px 0; }
 .gallery-strip { display:flex; flex-wrap:wrap; gap:12px; margin:12px 0; }
@@ -26,16 +26,10 @@ form[data-trust-entry] [hidden] { display:none; }
 .favorite-form button[aria-pressed=true] { background:#e2f8f2; color:#196159; }
 .item-card-body .favorite-form button { font-size:13px; min-height:35px; padding:6px 12px; margin-top:14px; }
 .windows-scroll { max-height:420px; overflow-y:auto; }
-.period-tip { background:#ebf8f5; padding:14px 18px; margin-bottom:12px; border-left:3px solid #48b69f; }
 .step-no { font:600 13px/1 system-ui,sans-serif; background:#d8f4ee; color:#145e59; display:inline-block; padding:8px; border-radius:6px; margin-right:5px; }
 .sharing-form h2 { margin-top:18px; }
-.sharing-form .set-row .form-field { min-width:0; }
-.plan-history,.handover,.loan-record,.score-summary,.renewal { overflow-wrap:anywhere; }
-@media(min-width:900px) {
-  .sharing-pair.week-picker { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 95px; gap:12px; }
-}
+.plan-history,.handover,.loan-record,.score-summary { overflow-wrap:anywhere; }
 @media(max-width:740px) {
   .score-summary,.score-rules { grid-template-columns:minmax(0,1fr); gap:6px; }
   .handover-steps li { font-size:12px; }
-  .sharing-pair.week-picker { grid-template-columns:minmax(0,1fr); }
 }

@@ -1,0 +1,32 @@
+{% extends 'workspace/base.html' %}
+{% block title %}申请紧急预约 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading">
+  <div><h1>申请紧急预约</h1><p>仅适用于已被预约、尚未交付的社团物品。空闲时段请走普通预约。</p></div>
+  <a class="table-action" href="{% url 'urgent' %}">查看申请进度</a>
+</div>
+<section class="content-panel form-panel">
+  <form class="business-form" method="post" enctype="multipart/form-data" data-quarter-hours>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="notice-box error-box" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% include "club/_booking_field.html" with field=form.item %}
+    {% if chosen %}<div class="notice-box urgent-periods" data-item="{{ chosen.pk }}">
+      <strong>{{ chosen.name }} · 一周内已占用的时间</strong>
+      {% for a,b in periods %}<div>{{ a|date:"m月d日 H:i" }} 至 {{ b|date:"m月d日 H:i" }}</div>
+      {% empty %}<p>暂无冲突，可选择普通预约。</p>{% endfor %}
+      <a class="table-action" href="{% url 'booking_new' %}?item={{ chosen.pk }}">普通预约</a>
+    </div>{% endif %}
+    <div class="date-pair" data-period>
+      {% include "club/_booking_field.html" with field=form.start %}
+      {% include "club/_booking_field.html" with field=form.end %}
+    </div>
+    {% include "club/_booking_field.html" with field=form.reason %}
+    <label class="form-field">证明图片（选填）
+      <input type="file" name="evidence" accept="image/jpeg,image/png" multiple>
+    </label>
+    <p class="help-text">最多 {{ rules.max_photos }} 张 JPG 或 PNG，每张不超过 {{ rules.photo_mb }} MB。说明和图片仅本人及管理员可见。</p>
+    <p class="help-text">提交不会占用时段。原预约人同意让出、管理员最终批准后才会生效。</p>
+    <div class="form-actions"><button class="primary-button">提交紧急预约</button><a class="secondary-button" href="{% url 'items' %}">取消</a></div>
+  </form>
+</section>
+{% endblock %}

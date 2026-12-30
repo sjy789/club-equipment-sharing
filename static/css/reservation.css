@@ -77,3 +77,38 @@
   .quarter-picker { grid-template-columns:1fr auto 1fr; }
   .quarter-picker input { grid-column:1 / -1; }
 }
+.reservation-line + .reservation-line { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+.compact-mobile .reservation-line small { display:block; margin:3px 0; font-size:13px; color:#587281; }
+
+.manager-tabs { margin:0 0 24px; flex-wrap:wrap; }
+.manager-tabs a { padding:9px 16px 13px; }
+.manager-tabs .active { color:#117886; font-weight:600; }
+.booking-shortcuts { gap:4px; }
+.booking-shortcuts a { padding:8px 12px; border-radius:5px; font-size:14px; color:#476674; }
+.booking-shortcuts a:hover,.booking-shortcuts a[aria-current] { color:#0d7281; background:#def3f6; }
+@media(max-width:600px) {
+  .manager-tabs { gap:0; margin-bottom:18px; }
+  .manager-tabs a,.booking-shortcuts a { font-size:13px; padding:10px 8px; }
+}
+
+#tag-editor, #category-editor { scroll-margin-top:85px; }
+.tag-choices { margin:16px 0 22px; }
+.tag-choices > a { padding:9px 13px; font-size:14px; color:#386975; overflow-wrap:anywhere; }
+.tag-choices > a:hover, .tag-choices > a[aria-current] { color:#086377; border-color:#19adc5; background:#e5f7fa; }
+.tag-choices > a[aria-current] { font-weight:600; }
+.tag-editor-body { border-top:1px solid var(--line); padding-top:20px; }
+.tag-editor-body h3 { margin:0; overflow-wrap:anywhere; }
+.tag-editor-body .danger-button { margin-left:auto; }
+
+.removal-panel { max-width:660px; overflow-wrap:anywhere; }
+.removal-panel .button-row { margin-top:24px; }
+.catalog-actions .danger-button { margin-left:auto; }
+
+.urgent-link { color:#9c540d; }
+.urgent-detail { align-items:start; }
+.urgent-detail .prose, .urgent-detail h2 { overflow-wrap:anywhere; }
+.urgent-conflict { padding:12px 0; border-bottom:1px solid var(--line); }
+.urgent-conflict .status-pill { margin-left:10px; }
+.urgent-reject { margin-top:20px; padding-top:15px; border-top:1px solid var(--line); }
+.urgent-reject summary { color:#a04035; cursor:pointer; }
+.urgent-detail .photo-grid:empty { display:none; }

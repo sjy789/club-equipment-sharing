@@ -120,7 +120,7 @@ class OfflineClubTests(FixtureMixin, TestCase):
         self.assertContains(self.catalog(), "逾期未还")
         reminder = Notice.objects.get(owner=self.member, title__contains="尽快归还")
         self.assertIn("相机", reminder.body)
-        self.assertIn("信用分 100", reminder.body)
+        self.assertIn("信用分 95", reminder.body)
         loan = s.return_item(self.admin, b.loans.get().pk, expected=b.version)
         process_jobs()
         reminder.refresh_from_db()

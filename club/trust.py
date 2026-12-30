@@ -58,17 +58,39 @@ def record(member, key, change, reason, *, booking=None, actor=None, notify=True
                   "/trust/", f"trust:{entry.pk}")
 
 
+def charge_overdue(booking, at):
+    """Run under the business lock, once per order and penalty tier."""
+    if not booking.track_trust or booking.demo_key or booking.has_loss:
+        return
+    delay = at - booking.current_plan.end
+    if delay < timedelta(0):
+        return
+    key = f"settle:{booking.pk}"
+    first = TrustEntry.objects.filter(event_key=key).first()
+    severe = delay > timedelta(hours=24)
+    if first and (not severe or first.reason != "逾期不超过 24 小时"):
+        return
+    rules = s.rule()
+    if first:
+        # Even if the first deduction was appealed, never bill that tier again.
+        difference = max(0, rules.very_late + first.delta)
+        if difference:
+            record(booking.owner, f"late24:{booking.pk}", -difference,
+                   "逾期超过 24 小时，补扣差额", booking=booking)
+    else:
+        record(booking.owner, key, -rules.very_late if severe else -rules.late,
+               "逾期超过 24 小时" if severe else "逾期不超过 24 小时", booking=booking)
+
+
 def settle(booking):
     if not booking.track_trust or booking.demo_key:
         return
     last = max(loan.return_requested_at or loan.returned_at for loan in booking.loans.all())
-    delay = last - booking.current_plan.end
+    if last > booking.current_plan.end:
+        charge_overdue(booking, last)
+        return
     rules = s.rule()
-    if delay > timedelta(hours=24):
-        change, reason = -rules.very_late, "逾期超过 24 小时"
-    elif delay > timedelta(0):
-        change, reason = -rules.late, "逾期不超过 24 小时"
-    elif Fault.objects.filter(booking=booking, status__in=["confirmed", "repair"]).exists() or (
+    if Fault.objects.filter(booking=booking, status__in=["confirmed", "repair"]).exists() or (
             booking.trust_entries.filter(event_key=f"incident:{booking.pk}").exists()):
         change, reason = 0, "归还存在异常，暂不奖励"
     else:
@@ -111,6 +133,12 @@ def manage(actor, member, kind, reason, *, booking_id=None, delta=0, token="", c
         raise s.BusinessError("此单已登记同类事件，请勿重复扣分。")
     if kind == "loss":
         s.close_loss(actor, booking, codes)
+        # A verified loss replaces any earlier automatic late penalty. Use the
+        # same restoration key as appeals so neither path can refund twice.
+        late_keys = [f"settle:{booking.pk}", f"late24:{booking.pk}"]
+        for charge in booking.trust_entries.filter(event_key__in=late_keys, delta__lt=0):
+            record(member, f"restore:{charge.pk}", -charge.delta, "已核实丢失，退回本单逾期扣分",
+                   booking=booking, actor=actor)
         if existing:
             s.audit(actor, "补充丢失结案，未重复计分", reason=reason, details={"booking": booking.pk})
             return "丢失物品已结案，该单已有异常扣分，本次未重复扣分。"

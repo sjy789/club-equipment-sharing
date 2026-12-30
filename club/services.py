@@ -16,14 +16,14 @@ from contextlib import contextmanager
 from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
 from accounts.models import User
 from . import trust
 from .availability import busy_periods, pending_lines
-from .models import (Accessory, Audit, Booking, Category, Credit, Decision, FairBatch,
+from .models import (Accessory, Audit, Booking, Category, Credit, Decision,
                      Fault, Inspection, Item, Loan, Notice, Occupancy, Photo, Plan,
                      PlanItem, Rule, Tag, Task)
 
@@ -63,14 +63,41 @@ def manager(actor):
         raise PermissionDenied("此操作需要社团管理员权限。")
 
 
+@business
+def delete_tag(actor, tag_id, original_name):
+    manager(actor)
+    tag = Tag.objects.select_for_update().filter(pk=tag_id).first()
+    if not tag or tag.name != original_name:
+        raise BusinessError("标签已变更或删除，请刷新后重新选择。")
+    # Flexible requests and their active plans store required tag IDs in JSON.
+    active = Booking.objects.filter(status__in=[
+        "pending", "waitlisted", "approved", "needs_adjustment", "handover", "in_use",
+    ]).values_list("requirements", "current_plan__requirements", "proposed_plan__requirements")
+    for requirements in active.iterator():
+        if any(tag.pk in row.get("tags", []) for group in requirements if group for row in group):
+            raise BusinessError("仍有未结束的预约或候补将此标签设为必需规格，暂时不能删除。请等相关申请结束后再试。")
+    count = tag.item_set.count()
+    audit(actor, "删除规格标签", details={"tag": tag.pk, "name": tag.name, "items": count})
+    tag.delete()
+    return count
+
+
+def require_student(actor):
+    if not actor.approved or actor.role != User.Role.MEMBER:
+        raise PermissionDenied("请使用学生账号预约或发布个人物品。")
+
+
 def own(actor, booking):
     if not actor.approved or booking.owner_id != actor.pk:
         raise PermissionDenied("只能操作自己的申请。")
 
 
 def can_handle(actor, lender_id):
-    return bool(actor and actor.approved and
-                (actor.pk == lender_id if lender_id else actor.role == User.Role.MANAGER))
+    if not actor or not actor.approved:
+        return False
+    if lender_id:
+        return actor.role == User.Role.MEMBER and actor.pk == lender_id
+    return actor.role == User.Role.MANAGER
 
 
 def require_handler(actor, lender_id):
@@ -181,7 +208,7 @@ def canonical(requirements, windows, duration, preference="time"):
         quantity = int(value.get("quantity", 1))
         item_id = int(value["item"]) if value.get("item") else None
         category_id = int(value["category"]) if value.get("category") else None
-        item = Item.objects.filter(pk=item_id).first() if item_id else None
+        item = Item.catalog.filter(pk=item_id).first() if item_id else None
         if item_id and not item:
             raise BusinessError("指定物品不存在。")
         if item:
@@ -243,9 +270,44 @@ def validate_time(start, end, windows, duration):
     return start, end
 
 
+def removal_blockers(item):
+    """Only live commitments block removal. Old plan revisions are historical."""
+    direct = Booking.objects.filter(
+        Q(pk__in=pending_lines().filter(item=item).values("plan__booking_id")) |
+        Q(pk__in=Occupancy.objects.filter(item=item, active=True).values("plan__booking_id")) |
+        Q(pk__in=Loan.objects.filter(item=item, returned_at=None).values("booking_id")),
+        lender=None,
+    )
+    # Waitlists may specify a particular item without creating a plan.
+    waiting = Booking.objects.filter(status__in=["waitlisted", "needs_adjustment"],
+                                     lender=None, proposed_plan=None)
+    waiting_ids = [pk for pk, rows in waiting.values_list("pk", "requirements")
+                   if any(row.get("item") == item.pk for row in rows)]
+    return direct | Booking.objects.filter(pk__in=waiting_ids)
+
+
+@business
+def delete_club_item(actor, item_id, expected):
+    manager(actor)
+    item = Item.catalog.select_for_update().filter(pk=item_id, owner=None).first()
+    if not item:
+        raise BusinessError("物品已删除或不属于社团。")
+    version(item, expected)
+    if removal_blockers(item).exists():
+        raise BusinessError("物品仍有关联的预约或借还，请先处理下方记录。")
+    item.deleted_at = clock()
+    item.bookable = False
+    item.version += 1
+    item.save(update_fields=["deleted_at", "bookable", "version"])
+    item.favorites.clear()
+    item.substitutes.clear()
+    item.tags.clear()
+    audit(actor, "删除社团物品", item=item, details={"name": item.name, "code": item.code})
+
+
 def inventory(borrower_id, booking=None):
-    items = Item.objects.select_related("owner").filter(
-        Q(owner=None) | Q(owner__is_active=True, bookable=True)).exclude(owner_id=borrower_id)
+    items = Item.catalog.select_related("owner").filter(
+        Q(owner=None) | Q(owner__is_active=True, owner__role=User.Role.MEMBER, bookable=True)).exclude(owner_id=borrower_id)
     if booking and booking.plans.exists():
         items = items.filter(owner_id=booking.lender_id)
     return items
@@ -272,10 +334,10 @@ def covers_period(item, start, end):
 
 
 def available(item, start, end, exclude_booking=None, borrower_id=None, *, reviewing=False):
-    if borrower_id and not Item.objects.filter(pk=item.pk).filter(
+    if borrower_id and not Item.catalog.filter(pk=item.pk).filter(
             trust.eligible(trust.score(borrower_id), int((end-start).total_seconds() / 60))).exists():
         return False
-    if (item.status != "normal" or not item.bookable or end <= start
+    if (item.deleted_at or item.status != "normal" or not item.bookable or end <= start
             or (item.owner_id and item.owner_id == borrower_id) or not covers_period(item, start, end)):
         return False
     occupied = Occupancy.objects.filter(item=item, active=True, start__lt=end, end__gt=start)
@@ -314,7 +376,7 @@ def assign_slots(slots):
 def match_items(requirements, start, end, selected_ids=None, exclude_booking=None, *, borrower_id=None, reviewing=False):
     slots = []
     selected = set(selected_ids) if selected_ids is not None else None
-    pool_items = inventory(borrower_id) if borrower_id else Item.objects.select_related("owner")
+    pool_items = inventory(borrower_id) if borrower_id else Item.catalog.select_related("owner")
     if borrower_id:
         points = trust.check(borrower_id, requirements)
         pool_items = pool_items.filter(trust.eligible(points, int((end - start).total_seconds() / 60)))
@@ -335,7 +397,7 @@ def search(data, exclude_booking=None, limit=8, *, borrower_id=None):
     booking = Booking.objects.get(pk=exclude_booking) if exclude_booking else None
     if booking:
         borrower_id = booking.owner_id
-    candidates = inventory(borrower_id, booking) if borrower_id else Item.objects.select_related("owner")
+    candidates = inventory(borrower_id, booking) if borrower_id else Item.catalog.select_related("owner")
     if borrower_id:
         try:
             points = trust.check(borrower_id, data["requirements"])
@@ -435,55 +497,6 @@ def week_start(point):
     return day - timedelta(days=day.weekday())
 
 
-def credit_snapshot():
-    return {f'{x["owner_id"]}:{x["category_id"]}:{x["week"].isoformat()}': x["total"]
-            for x in Credit.objects.filter(active=True, plan__booking__lender=None).values("owner_id", "category_id", "week").annotate(total=Sum("minutes"))}
-
-
-def credit_amount(snapshot, owner_id, category_id, point):
-    return snapshot.get(f"{owner_id}:{category_id}:{week_start(point).isoformat()}", 0)
-
-
-def fairness_info(plan, snapshot=None):
-    snapshot = credit_snapshot() if snapshot is None else snapshot
-    result = []
-    for item in {i.category_id: i for i in plan_items(plan)}.values():
-        point = plan.start
-        while point < plan.end:
-            week = week_start(point)
-            result.append({"category": item.category.name, "category_id": item.category_id,
-                "week": week.isoformat(), "minutes": credit_amount(snapshot, plan.booking.owner_id, item.category_id, point)})
-            point = timezone.make_aware(datetime.combine(week + timedelta(days=7), time()))
-    return result
-
-
-def pending_plans():
-    return Plan.objects.filter(status="draft", proposed_for__isnull=False, booking__lender=None,
-        booking__status__in=["pending", "approved", "needs_adjustment"]).select_related("booking", "booking__owner")
-
-
-def fairness_blockers(plan, snapshot=None):
-    snapshot = credit_snapshot() if snapshot is None else snapshot
-    ids = {i.pk: i for i in plan_items(plan)}
-    blockers = []
-    for other in pending_plans().exclude(pk=plan.pk).filter(start__lt=plan.end, end__gt=plan.start):
-        shared = set(other.lines.values_list("item_id", flat=True)) & set(ids)
-        if not shared:
-            continue
-        try:
-            validate_plan(other)
-        except BusinessError:
-            continue
-        point = max(plan.start, other.start)
-        for category_id in {ids[i].category_id for i in shared}:
-            candidate_key = (credit_amount(snapshot, plan.booking.owner_id, category_id, point), plan.booking.queue_at, plan.booking_id)
-            other_key = (credit_amount(snapshot, other.booking.owner_id, category_id, point), other.booking.queue_at, other.booking_id)
-            if other_key < candidate_key:
-                blockers.append(other.booking.number)
-                break
-    return sorted(set(blockers))
-
-
 def add_credits(plan):
     for item in plan_items(plan):
         point = plan.start
@@ -497,9 +510,8 @@ def add_credits(plan):
 
 
 @business
-def submit(actor, data, purpose, notes="", selection=None, wait=False, booking_id=None, expected=None):
-    if not actor.approved:
-        raise PermissionDenied
+def submit(actor, data, purpose, notes="", selection=None, wait=False, booking_id=None, expected=None, *, auto_approve=True):
+    require_student(actor)
     if not purpose.strip() or len(purpose) > 300 or len(notes) > 2000:
         raise BusinessError("请填写用途，并遵守字段长度限制。")
     data = canonical(data["requirements"], data["windows"], data["duration_minutes"], data.get("preference", "time"))
@@ -543,8 +555,6 @@ def submit(actor, data, purpose, notes="", selection=None, wait=False, booking_i
             raise BusinessError("所选物品在该时段不可用，请重新选择空闲时段或加入候补。")
         if b and b.plans.exists() and b.lender_id != items[0].owner_id:
             raise BusinessError("更换出借方请另建预约，原申请保持不变。")
-        if not items[0].owner_id and actor.role == User.Role.MANAGER and not managers().exclude(pk=actor.pk).exists():
-            raise BusinessError("管理员借用社团物品需要另一位管理员审批和交付。当前没有其他在岗管理员。")
     if not wait and items is None:
         raise BusinessError("请选择一个具体方案。")
     if b:
@@ -591,24 +601,24 @@ def submit(actor, data, purpose, notes="", selection=None, wait=False, booking_i
     if items and b.lender_id:
         lender_notice(b, "个人物品有新的借用申请", f"{actor.name} 申请借用 {'、'.join(i.name for i in items)}，请查看并决定是否同意。",
                       f"request:{plan.pk}", {"proposal": plan.pk})
-    if items and not b.lender_id and all(i.approval_mode == "simple" for i in items):
+    if auto_approve and items and not b.lender_id and all(i.approval_mode == "simple" for i in items):
         try:
             with transaction.atomic():
                 approve(None, b.pk, b.version, system=True)
                 b.refresh_from_db()
         except BusinessError:
-            pass  # Fairness/conflicts keep simplified requests in the approval queue.
+            pass  # Requests requiring manual review remain pending.
     return b
 
 
 @business
-def approve(actor, booking_id, expected=None, reason="", override=False, snapshot=None, system=False):
+def approve(actor, booking_id, expected=None, reason="", *, system=False):
     b = Booking.objects.select_for_update(of=('self',)).select_related("owner", "proposed_plan").get(pk=booking_id)
     if not system:
         require_handler(actor, b.lender_id)
-    if not b.lender_id and (system and b.owner.role == User.Role.MANAGER or actor and actor.pk == b.owner_id):
-        raise BusinessError("管理员本人的预约须由其他管理员审批和交付。")
-    if b.lender_id and (system or override):
+    if b.owner.role == User.Role.MANAGER or (actor and actor.pk == b.owner_id):
+        raise BusinessError("管理员账号不能借用物品，也不能审批自己的申请。")
+    if b.lender_id and system:
         raise BusinessError("个人物品必须由物主本人直接审批。")
     if not b.proposed_plan_id:
         if b.status == "approved":
@@ -618,18 +628,11 @@ def approve(actor, booking_id, expected=None, reason="", override=False, snapsho
     if b.status not in {"pending", "approved", "needs_adjustment"}:
         raise BusinessError("当前状态不能审批。")
     plan = b.proposed_plan
-    trust.check(b.owner_id, plan.requirements, automatic=system or snapshot is not None)
+    trust.check(b.owner_id, plan.requirements, automatic=system)
     if system and any(i.approval_mode != "simple" for i in plan_items(plan)):
         raise BusinessError("完整审批物品必须由管理员处理。")
     list(Item.objects.select_for_update(of=('self',)).filter(pk__in=plan.lines.values("item_id")).order_by("pk"))
     validate_plan(plan)
-    if not b.lender_id and snapshot is None:
-        snapshot = credit_snapshot()
-    blockers = [] if b.lender_id else fairness_blockers(plan, snapshot)
-    if blockers and not override:
-        raise BusinessError("公平顺序应先处理：" + "、".join(blockers))
-    if override and (system or not reason.strip()):
-        raise BusinessError("特殊调整公平顺序必须由管理员填写原因。")
     if b.current_plan_id:
         if b.loans.filter(returned_at__isnull=True).exists():
             raise BusinessError("原方案已领用，不能进行未领用调整。")
@@ -641,46 +644,15 @@ def approve(actor, booking_id, expected=None, reason="", override=False, snapsho
     plan.status = "approved"
     plan.save(update_fields=["status"])
     add_credits(plan)
-    Decision.objects.create(plan=plan, actor=actor, action="auto_approve" if system else "approve", reason=reason,
-        fairness={"strategy": "owner"} if b.lender_id else
-        {"strategy": "category-week-v1", "metrics": fairness_info(plan, snapshot), "overridden": blockers if override else []})
+    Decision.objects.create(plan=plan, actor=actor, action="auto_approve" if system else "approve", reason=reason)
     b.current_plan, b.proposed_plan, b.status = plan, None, "approved"
     b.version += 1
     b.save()
-    audit(actor, "简化审批通过" if system else "审批通过", b, reason=reason, details={"plan": plan.number, "override": bool(override)})
+    audit(actor, "简化审批通过" if system else "审批通过", b, reason=reason, details={"plan": plan.number})
     pickup = "、".join(f"{line.snapshot['name']}（{line.snapshot['location']}）" for line in plan.lines.all())
     booking_notice(b, "预约已批准", f"请于 {timezone.localtime(plan.start):%m月%d日 %H:%M} 线下领取{pickup}。",
                    f"approved:{plan.pk}", {"approved": plan.pk})
     return b
-
-
-@business
-def fair_allocate(actor):
-    manager(actor)
-    snapshot = credit_snapshot()
-    batch = FairBatch.objects.create(actor=actor, snapshot=snapshot)
-    results = []
-    remaining = list(pending_plans().order_by("booking__queue_at", "booking_id"))
-    while remaining:
-        progressed = False
-        for plan in remaining[:]:
-            try:
-                approve(actor, plan.booking_id, snapshot=snapshot)
-                results.append({"booking": plan.booking.number, "result": "已批准"})
-                remaining.remove(plan)
-                progressed = True
-            except BusinessError as error:
-                if not str(error).startswith("公平顺序"):
-                    results.append({"booking": plan.booking.number, "result": str(error)})
-                    remaining.remove(plan)
-                    progressed = True
-        if not progressed:
-            results.extend({"booking": p.booking.number, "result": "跨类别顺序相互制约；需查看各类别指标，特殊处理时填写原因"} for p in remaining)
-            break
-    batch.results = results
-    batch.save()
-    audit(actor, "执行公平分配", details={"batch": batch.pk, "results": results})
-    return batch
 
 
 def plan_fingerprint(plan):
@@ -730,6 +702,18 @@ def reject(actor, booking_id, expected, reason):
     booking_notice(b, "预约方案未通过", reason, f"rejected:{b.pk}:{b.version}")
 
 
+def release_uncollected(b):
+    """Release all plans only after the caller verifies authority and intent."""
+    if b.status not in {"pending", "waitlisted", "approved", "needs_adjustment"} or b.loans.exists():
+        raise BusinessError("仅可取消尚未交接的预约。")
+    Occupancy.objects.filter(plan__booking=b).update(active=False)
+    Credit.objects.filter(plan__booking=b).update(active=False)
+    b.plans.filter(status__in=["draft", "approved"]).update(status="invalid")
+    b.status, b.proposed_plan = "cancelled", None
+    b.version += 1
+    b.save()
+
+
 @business
 def cancel(actor, booking_id, expected=None):
     b = Booking.objects.select_for_update(of=('self',)).get(pk=booking_id)
@@ -739,12 +723,7 @@ def cancel(actor, booking_id, expected=None):
     version(b, expected)
     if b.status not in {"pending", "waitlisted", "approved", "needs_adjustment"}:
         raise BusinessError("已领用物品请办理归还；历史记录不能取消。")
-    Occupancy.objects.filter(plan__booking=b).update(active=False)
-    Credit.objects.filter(plan__booking=b).update(active=False)
-    b.plans.filter(status__in=["draft", "approved"]).update(status="invalid")
-    b.status, b.proposed_plan = "cancelled", None
-    b.version += 1
-    b.save()
+    release_uncollected(b)
     audit(actor, "取消申请", b)
     if b.lender_id and b.plans.exists():
         lender_notice(b, "借用申请已取消", f"{b.number} 已由借用人取消。", "cancel")
@@ -764,13 +743,6 @@ def update_notes(actor, booking_id, expected, notes):
     b.version += 1
     b.save(update_fields=["notes", "version"])
     audit(actor, "更正备注", b, details={"before_notes": prior_notes, "after_notes": notes})
-
-
-def handling_time():
-    r = rule()
-    hour = timezone.localtime(clock()).hour
-    if not r.handling_open <= hour < r.handling_close:
-        raise BusinessError(f"请在办理时间 {r.handling_open:02d}:00—{r.handling_close:02d}:00 内操作。")
 
 
 def prepare_photos(files):
@@ -839,7 +811,6 @@ def checkout(actor, booking_id, expected, checks=None):
     if b.status != "approved" or not b.current_plan or not b.owner.is_active:
         raise BusinessError("当前申请不能领用。")
     if b.lender_id:
-        handling_time()
         if checks is None:
             raise BusinessError("请核对个人物品的交接清单。")
     plan = b.current_plan
@@ -1023,12 +994,7 @@ def prepare_disable(actor, user):
         assign_custodian(actor, b, f"物主账号停用，安排 {receiver.name} 代收。", receiver=receiver)
     for b in Booking.objects.filter(Q(lender=user) | Q(owner=user),
                                     status__in=["pending", "approved", "waitlisted", "needs_adjustment"]):
-        Occupancy.objects.filter(plan__booking=b).update(active=False)
-        Credit.objects.filter(plan__booking=b).update(active=False)
-        b.plans.filter(status__in=["draft", "approved"]).update(status="invalid")
-        b.status, b.proposed_plan = "cancelled", None
-        b.version += 1
-        b.save()
+        release_uncollected(b)
         audit(actor, "账号停用，取消未交付预约", b)
         body = f"{b.number} 因一方账号停用已取消，未计入爽约。"
         booking_notice(b, "未交付预约已取消", body, f"disabled:{b.pk}")
@@ -1049,6 +1015,8 @@ def request_return(actor, loan_id, notes="", photos=(), expected=None):
     if b.status != "in_use" or loan.returned_at:
         raise BusinessError("请先确认收货，仅可申请归还借用中的物品。")
     loan.return_requested_at = clock()
+    if loan.return_requested_at > b.current_plan.end:
+        trust.charge_overdue(b, loan.return_requested_at)
     finish_loan_prompts(loan)
     loan.save(update_fields=["return_requested_at"])
     save_inspection(loan, actor, "request", [], notes, prepare_photos(photos))
@@ -1093,7 +1061,6 @@ def return_item(actor, loan_id, payload=None, expected=None):
     if loan.booking.lender_id:
         if not loan.return_requested_at or payload is None:
             raise BusinessError("请先由借用人确认收货并发起归还。")
-        handling_time()
     inspected = payload is not None
     rows, prepared = [], []
     if inspected:
@@ -1128,15 +1095,17 @@ def return_item(actor, loan_id, payload=None, expected=None):
     audit(actor, "逐件归还", b, loan.item, details={"state": state})
     if b.custodian_id == actor.pk:
         lender_notice(b, "受托管理员已验收", f"{loan.item.code} 已由 {actor.name} 代收，请联系管理员取回。", f"received:{loan.pk}")
+    late = (loan.return_requested_at or loan.returned_at) > loan.plan.end
     if b.status == "completed" and not b.has_loss:
         trust.settle(b)
-    late = (loan.return_requested_at or loan.returned_at) > loan.plan.end
+    elif late:
+        trust.charge_overdue(b, loan.return_requested_at or loan.returned_at)
     result = "已逾期归还" if late else "已按时归还"
     body = f"{loan.snapshot['name']}（{loan.snapshot['code']}）{result}，当前信用分 {trust.score(b.owner_id)} 分。"
     if state != "normal":
         body += "另有异常待处理，请联系出借方。"
     if b.status == "in_use":
-        body += "本单还有物品未归还，全部归还后统一计分。"
+        body += "本单还有物品未归还，请留意归还期限。"
     booking_notice(b, "归还已确认", body, f"return:{loan.pk}")
     return loan
 

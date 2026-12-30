@@ -1,8 +1,5 @@
 .sharing-form h2 { margin-bottom: 18px; font-size: 18px; font-weight: 550; }
 .sharing-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 18px; }
-.sharing-form fieldset { min-inline-size: 0; }
-.sharing-form .set-row .form-field { margin-bottom: 0; }
-.sharing-form .set-row:only-child .remove-row { display: none; }
 .sharing-form details { border-top: 1px solid var(--line); padding-top: 20px; }
 .sharing-form summary { cursor: pointer; margin-bottom: 14px; font-size: 14px; color: #317b8a; }
 .sharing-actions { margin-top: 16px; }
@@ -17,7 +14,6 @@
 .window-row a { color: #16667a; text-decoration: underline; text-underline-offset: 3px; }
 @media(max-width: 640px) {
   .sharing-pair { grid-template-columns: minmax(0, 1fr); }
-  .sharing-form .set-row .form-field + .form-field { margin-top: 12px; }
-  .sharing-form input[type=datetime-local] { min-width: 0; }
+  .sharing-form input[type=date] { min-width: 0; }
   .sharing-tabs a { padding-inline: 9px; }
 }

@@ -3,7 +3,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
-from .trust import score
+from .trust import charge_overdue, score
+from .urgent import expire_stale
 from .models import Booking, Credit, Loan, Notice, Occupancy, Plan, Rule, Task
 from .services import (audit, booking_notice, business, clock, close_proposal, enqueue,
                        fingerprint, parse_datetime, receivers, rule, search)
@@ -33,10 +34,16 @@ def schedule():
             b.version += 1
             b.save()
             audit(None, "候补时间窗口过期", b)
+    expire_stale()
     for b in Booking.objects.filter(status="handover", current_plan__end__lte=now).select_related("owner"):
         for recipient in [b.owner, *receivers(b)]:
             enqueue(recipient, "交接超时，请核实实物", f"{b.number} 已到约定归还时间，尚未确认收货。请联系对方核实，物品仍保留占用。",
                     f"/bookings/{b.pk}/", f"handover-late:{b.pk}:{recipient.pk}", {"handover": b.pk})
+    overdue = Booking.objects.filter(status="in_use", current_plan__end__lte=now,
+        loans__returned_at=None, loans__return_requested_at=None, loans__isnull=False,
+        track_trust=True, demo_key=None).select_related("current_plan", "owner").distinct()
+    for b in overdue:
+        charge_overdue(b, now)
     for loan in Loan.objects.filter(returned_at=None, return_requested_at=None, booking__status="in_use").select_related("plan", "booking", "borrower", "item__owner"):
         if loan.plan.end <= now:
             title, key = "物品已逾期，请尽快归还", "overdue"

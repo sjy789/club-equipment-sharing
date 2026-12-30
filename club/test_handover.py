@@ -21,29 +21,29 @@ class HandoverTests(FixtureMixin, TestCase):
             trust.manage(self.admin, self.member, "manual", "调整测试", delta=delta, token=key)
 
     def personal_ball(self):
-        self.ball.owner = self.admin
+        self.ball.owner = self.other
         self.ball.save()
         self.ball.sharing_windows.create(start=self.start, end=self.end)
-        return self.approved(items=[self.ball])
+        return s.approve(self.other, self.book(items=[self.ball]).pk)
 
     def test_two_parties_and_return_rejection(self):
         b = self.personal_ball()
         self.now = self.start
-        b = s.checkout(self.admin, b.pk, b.version, {str(self.ball.pk): {"confirmed": True}})
+        b = s.checkout(self.other, b.pk, b.version, {str(self.ball.pk): {"confirmed": True}})
         loan = b.loans.get()
         self.assertEqual(b.status, "handover")
         self.assertTrue(Occupancy.objects.filter(active=True).exists())
         with self.assertRaises(PermissionDenied):
-            s.confirm_receipt(self.admin, b.pk, b.version)
+            s.confirm_receipt(self.other, b.pk, b.version)
         with self.assertRaises(s.BusinessError):
             s.request_return(self.member, loan.pk)
         with self.assertRaises(s.BusinessError):
-            s.return_item(self.admin, loan.pk, {"confirmed": True})
+            s.return_item(self.other, loan.pk, {"confirmed": True})
         b = s.confirm_receipt(self.member, b.pk, b.version, "核实", [image_file()])
         self.assertEqual(b.received_at, self.now)
         self.assertEqual(loan.inspections.get(phase="receipt").photos.count(), 1)
         with self.assertRaises(s.BusinessError):
-            s.return_item(self.admin, loan.pk, {"confirmed": True})
+            s.return_item(self.other, loan.pk, {"confirmed": True})
         with self.assertRaises(PermissionDenied):
             s.request_return(self.other, loan.pk)
         s.request_return(self.member, loan.pk, "送还", [image_file()])
@@ -52,33 +52,33 @@ class HandoverTests(FixtureMixin, TestCase):
         self.assertEqual(loan.inspections.filter(phase="request").count(), 1)
         with self.assertRaises(PermissionDenied):
             s.decline_return(self.member, loan.pk, b.version, "未收到")
-        s.decline_return(self.admin, loan.pk, b.version, "未收到")
+        s.decline_return(self.other, loan.pk, b.version, "未收到")
         with self.assertRaises(s.BusinessError):
-            s.return_item(self.admin, loan.pk, {"confirmed": True})
+            s.return_item(self.other, loan.pk, {"confirmed": True})
         self.now = self.end + timedelta(minutes=5)
         s.request_return(self.member, loan.pk)
-        s.return_item(self.admin, loan.pk, {"confirmed": True})
-        s.return_item(self.admin, loan.pk, {})
+        s.return_item(self.other, loan.pk, {"confirmed": True})
+        s.return_item(self.other, loan.pk, {})
         self.assertEqual(TrustEntry.objects.get().score, 95)
         self.assertFalse(Occupancy.objects.filter(active=True).exists())
 
     def test_failed_handover_does_not_release_items_until_both_agree(self):
         b = self.personal_ball()
         self.now = self.start
-        b = s.checkout(self.admin, b.pk, b.version, {str(self.ball.pk): {"confirmed": True}})
+        b = s.checkout(self.other, b.pk, b.version, {str(self.ball.pk): {"confirmed": True}})
         with self.assertRaises(s.BusinessError):
-            s.failed_handover(self.admin, b.pk, b.version)
+            s.failed_handover(self.other, b.pk, b.version)
         b = s.failed_handover(self.member, b.pk, b.version, "尺寸不符")
         self.assertTrue(Occupancy.objects.filter(active=True).exists())
         with self.assertRaises(PermissionDenied):
             s.failed_handover(self.member, b.pk, b.version)
-        b = s.failed_handover(self.admin, b.pk, b.version)
+        b = s.failed_handover(self.other, b.pk, b.version)
         self.assertEqual(b.status, "cancelled")
         self.assertFalse(Occupancy.objects.filter(active=True).exists())
         self.assertFalse(Loan.objects.filter(returned_at=None).exists())
         self.assertFalse(TrustEntry.objects.exists())
         self.client.force_login(self.member)
-        self.assertContains(self.client.get("/loans/"), "交接已撤销")
+        self.assertContains(self.client.get("/bookings/"), "交接已撤销")
         self.assertEqual(self.client.get("/statistics/").context["total_count"], 0)
 
     def test_order_settled_once_and_waiting_for_inspection_does_not_cost_points(self):
@@ -139,7 +139,7 @@ class HandoverTests(FixtureMixin, TestCase):
         self.assertEqual(TrustEntry.objects.count(), 2)
         self.assertEqual(trust.score(self.member.pk), 100)
 
-    def test_manual_only_and_limits_include_waitlist_and_batch(self):
+    def test_manual_only_and_limits_include_waitlist(self):
         self.adjust(-26)
         self.ball.approval_mode = "simple"
         self.ball.save()
@@ -147,7 +147,6 @@ class HandoverTests(FixtureMixin, TestCase):
             self.book(items=[self.item, self.ball], wait=True)
         b = self.book(items=[self.ball])
         self.assertEqual(b.status, "pending")
-        s.fair_allocate(self.admin)
         b.refresh_from_db()
         self.assertEqual(b.status, "pending")
         self.assertEqual(s.approve(self.admin, b.pk).status, "approved")
@@ -165,19 +164,18 @@ class HandoverTests(FixtureMixin, TestCase):
         s.return_item(self.admin, loan.pk, self.payload(loan.snapshot))
         self.assertFalse(TrustEntry.objects.exists())
 
-    def test_publication_repeat_gallery_limits_favorites_and_renewal(self):
+    def test_publication_dates_gallery_limits_favorites_and_renewal(self):
         data = {"name": "小相机", "category": self.category.pk, "location": "大厅",
-                "inspection_mode": "simple", "windows-TOTAL_FORMS": 1, "windows-INITIAL_FORMS": 1,
-                "windows-0-start": self.start, "windows-0-end": self.end, "windows-0-weeks": 3,
+                "inspection_mode": "simple", "start_date": self.start.date(), "end_date": self.end.date(),
                 "max_loan_hours": 1, "min_trust": 85, "condition": "轻微磨损",
                 "picture": image_file(), "gallery": [image_file(), image_file()]}
         response = self.client.post("/sharing/new/", data)
         self.assertEqual(response.status_code, 302)
         item = Item.objects.get(owner=self.member)
         self.assertEqual(item.gallery.count(), 2)
-        self.assertEqual(item.sharing_windows.count(), 3)
+        self.assertEqual(item.sharing_windows.count(), 1)
         edit = self.client.get(f"/sharing/{item.pk}/edit/")
-        self.assertEqual(edit.context["windows"].initial[0]["weeks"], 3)
+        self.assertEqual(edit.context["dates"].initial["start_date"], self.start.date())
         self.client.force_login(self.other)
         self.client.post(f"/items/{item.pk}/favorite/", {"save": "yes"})
         self.assertContains(self.client.get("/items/?source=favorites"), "小相机")
@@ -202,18 +200,16 @@ class HandoverTests(FixtureMixin, TestCase):
         self.assertEqual(self.client.get(path).status_code, 404)
         self.now += timedelta(weeks=4)
         self.client.force_login(self.member)
-        self.client.post(f"/sharing/{item.pk}/toggle/", {"action": "renew", "version": item.version})
+        response = self.client.post(f"/sharing/{item.pk}/toggle/", {"action": "renew", "version": item.version})
+        self.assertRedirects(response, f"/sharing/{item.pk}/edit/")
         item.refresh_from_db()
-        self.assertTrue(item.bookable)
-        self.assertEqual(item.sharing_windows.first().start, self.start + timedelta(weeks=4))
-        self.assertEqual(item.sharing_windows.count(), 3)
+        self.assertFalse(item.bookable)
+        self.assertEqual(item.sharing_windows.count(), 1)
 
-    def test_repeat_overlap_invalid(self):
+    def test_reverse_dates_invalid(self):
         data = {"name": "小相机", "category": self.category.pk, "location": "大厅",
-                "inspection_mode": "simple", "windows-TOTAL_FORMS": 2, "windows-INITIAL_FORMS": 1,
-                "windows-0-start": self.start, "windows-0-end": self.end, "windows-0-weeks": 3,
-                "windows-1-start": self.start + timedelta(weeks=2), "windows-1-end": self.end + timedelta(weeks=2)}
-        self.assertContains(self.client.post("/sharing/new/", data), "共享时段不能重叠")
+                "inspection_mode": "simple", "start_date": self.start.date(), "end_date": self.now.date()}
+        self.assertContains(self.client.post("/sharing/new/", data), "结束日期不能早于开始日期")
         self.assertFalse(self.member.shared_items.exists())
 
     def test_login_resumes_item_detail(self):

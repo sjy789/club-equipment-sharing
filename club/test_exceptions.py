@@ -46,7 +46,9 @@ class ExceptionalFlows(FixtureMixin, TestCase):
         self.assertEqual(b.custodian, self.admin)
         self.assertFalse(b.lender.is_active)
         self.assertContains(self.client.get(url), "已接手本单")
-        self.assertEqual(self.client.get(photo).status_code, 200)
+        response = self.client.get(photo)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(b"".join(response.streaming_content))
         self.assertEqual(self.client.get(url + "checkout/").status_code, 403)
         loan = b.loans.get()
         s.request_return(self.member, loan.pk)
@@ -138,23 +140,19 @@ class ExceptionalFlows(FixtureMixin, TestCase):
         self.item.refresh_from_db()
         self.assertEqual(self.item.status, "normal")
 
-    def test_no_self_approval_including_batch_and_simple(self):
-        with self.assertRaises(s.BusinessError):
-            self.book(owner=self.admin, items=[self.ball])
+    def test_manager_cannot_borrow_even_with_a_second_manager(self):
         second = User.objects.create_user("manager-b", role="manager")
-        self.ball.approval_mode = "simple"
-        self.ball.save()
-        b = self.book(owner=self.admin, items=[self.ball])
-        self.assertEqual(b.status, "pending")
-        self.assertNotContains(self.client.get(f"/bookings/{b.pk}/"), "批准整组方案")
+        for mode in ("simple", "full"):
+            self.ball.approval_mode = mode
+            self.ball.save()
+            for wait in (True, False):
+                with self.assertRaises(PermissionDenied):
+                    self.book(owner=self.admin, items=[self.ball], wait=wait)
+        b = self.book(items=[self.ball])
+        b.owner = self.admin
+        b.save(update_fields=["owner"])
         with self.assertRaises(s.BusinessError):
-            s.approve(self.admin, b.pk)
-        with self.assertRaises(s.BusinessError):
-            s.reject(self.admin, b.pk, b.version, "拒绝")
-        s.fair_allocate(self.admin)
-        b.refresh_from_db()
-        self.assertEqual(b.status, "pending")
-        self.assertEqual(s.approve(second, b.pk).status, "approved")
+            s.approve(second, b.pk)
 
     def test_handover_timeout_is_idempotent_and_distinct_from_overdue(self):
         b = self.deliver(received=False)
@@ -167,7 +165,7 @@ class ExceptionalFlows(FixtureMixin, TestCase):
         self.assertFalse(b.is_overdue)
         self.assertFalse(b.trust_entries.exists())
         self.client.force_login(self.other)
-        self.assertContains(self.client.get("/loans/?status=handover_late"), "交接超时")
+        self.assertContains(self.client.get("/sharing/?tab=active"), "交接超时")
 
     def test_old_return_request_is_not_delivered_after_resubmission(self):
         b = self.deliver()

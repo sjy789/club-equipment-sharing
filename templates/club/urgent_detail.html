@@ -1,0 +1,75 @@
+{% extends 'workspace/base.html' %}
+{% block title %}紧急预约详情 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading">
+  <h1>紧急预约详情</h1><a class="table-action" href="{% url 'urgent' %}">返回紧急预约</a>
+</div>
+<div class="detail-columns urgent-detail">
+  <section class="content-panel detail-panel">
+    <div class="detail-heading"><h2>{{ ticket.item.name }}</h2>{% include 'club/_urgent_status.html' with t=ticket %}</div>
+    <p class="help-text">{{ ticket.item.code }} · {{ ticket.item.location }}</p>
+    <p class="next-step">{{ ticket.start|date:"Y-m-d H:i" }} 至 {{ ticket.end|date:"Y-m-d H:i" }}</p>
+    {% if is_manager or applicant %}
+      {% if is_manager %}<p>申请人 · {{ ticket.applicant.name }}（{{ ticket.applicant.username }}）</p>{% endif %}
+      <h3>紧急原因</h3><p class="prose">{{ ticket.reason|linebreaksbr }}</p>
+      <div class="photo-grid">
+        {% for pic in ticket.evidence.all %}<a href="{% url 'urgent_evidence' pic.pk %}" target="_blank" rel="noopener"><img src="{% url 'urgent_evidence' pic.pk %}" alt="证明图片 {{ forloop.counter }}"></a>{% endfor %}
+      </div>
+    {% endif %}
+    {% if ticket.message and not applicant %}
+      <h3>管理员的协商说明</h3><p class="prose">{{ ticket.message|linebreaksbr }}</p>
+    {% endif %}
+    {% if ticket.resolution %}
+      <p class="notice-box">{% if applicant or is_manager %}{{ ticket.resolution }}{% elif ticket.booking_id %}协商已完成，原预约已取消，不扣信用分。{% else %}协商已结束，本次申请未取消你的原预约。{% endif %}</p>
+    {% endif %}
+    {% if ticket.booking_id and applicant or ticket.booking_id and is_manager %}
+      <a class="primary-button" href="{% url 'booking_detail' ticket.booking_id %}">查看正式预约 {{ ticket.booking.number }}</a>
+    {% endif %}
+    {% if applicant and ticket.is_open %}
+      <p class="help-text">批准后会自动生成正式预约，可在“我的预约”查看。批准前不占用时段。</p>
+      <form method="post" data-confirm="确定撤回这次紧急预约？">{% csrf_token %}
+        <button class="secondary-button" name="action" value="withdraw">撤回申请</button>
+      </form>
+    {% endif %}
+  </section>
+  {% if not applicant %}
+  <section class="content-panel detail-panel">
+    <h2>{% if is_manager %}冲突的原预约{% else %}涉及你的预约{% endif %}</h2>
+    {% for c in conflicts %}
+      <div class="urgent-conflict">
+        <a class="table-action" href="{% url 'booking_detail' c.plan.booking_id %}">{{ c.plan.booking.number }}{% if is_manager %} · {{ c.plan.booking.owner.name }}{% endif %}</a>
+        {% if c.accepted_at %}<span class="status-pill status-completed">已同意让出</span>{% elif ticket.status == "negotiating" %}<span class="status-pill status-pending">等待回复</span>{% endif %}
+        <p class="prose">{{ c.plan.start|date:"m月d日 H:i" }} 至 {{ c.plan.end|date:"m月d日 H:i" }}</p>
+        <p class="prose">{% for line in c.plan.lines.all %}{{ line.snapshot.name }}{% if not forloop.last %}、{% endif %}{% endfor %}</p>
+      </div>
+    {% endfor %}
+    {% if ticket.is_open %}
+    <p class="help-text">同意让出后，原预约仍然有效。管理员最终批准时，上面列出的原预约将整单取消，包括同单其他物品和时段，不扣信用分。</p>
+    {% if is_manager %}
+      {% if ticket.status == "review" %}
+        <form method="post" class="business-form">{% csrf_token %}
+          <label class="form-field">发给原预约人的说明<textarea name="message" rows="3" required maxlength="500" placeholder="请说明活动情况及需要让出的原因，避免透露申请人的个人信息。"></textarea></label>
+          <button class="primary-button" name="action" value="negotiate">发送协商请求</button>
+        </form>
+      {% elif ticket.ready %}
+        <form method="post" data-confirm="批准后将取消上面列出的原预约，并立即生成新的正式预约。确认批准？">{% csrf_token %}
+          <button class="primary-button" name="action" value="approve">批准紧急预约</button>
+        </form>
+      {% else %}<p class="notice-box">正在等待原预约人回复。全部同意后才可批准。</p>{% endif %}
+      <details class="urgent-reject"><summary>拒绝申请</summary>
+        <form method="post" class="business-form">{% csrf_token %}
+          <label class="form-field">拒绝原因（选填）<input name="message" maxlength="500"></label>
+          <button class="danger-button" name="action" value="reject">确认拒绝</button>
+        </form>
+      </details>
+    {% elif can_reply %}
+      <form method="post" class="button-row">{% csrf_token %}
+        <button class="primary-button" name="action" value="accept">同意让出整单</button>
+        <button class="secondary-button" name="action" value="decline">不同意，保留预约</button>
+      </form>
+    {% else %}<p class="notice-box">你已同意让出。请等待协商结果通知。</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

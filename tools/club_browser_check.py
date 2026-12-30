@@ -281,7 +281,7 @@ try:
         outsider_page.goto(base + "/notices/")
         expect(outsider_page.get_by_role("heading", name="有新的可行方案", exact=True)).to_be_visible()
 
-        for path in ["/items/", "/bookings/", "/loans/", "/faults/", "/members/", "/fairness/", "/audits/", "/statistics/", "/tasks/", "/rules/"]:
+        for path in ["/items/", "/bookings/", "/loans/", "/faults/", "/members/", "/urgent/", "/audits/", "/statistics/", "/tasks/", "/rules/"]:
             response = admin_page.goto(base + path)
             check("Administrator page renders " + path, response.status == 200)
         admin_page.goto(base + "/items/")

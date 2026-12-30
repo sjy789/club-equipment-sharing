@@ -2,8 +2,8 @@
 {% block title %}交接协助 · CLUBSHARE{% endblock %}
 {% block workspace_content %}
 <div class="page-heading">
-  <div><p class="eyebrow">HANDOVER SUPPORT</p><h1>交接协助<span class="accent-text">。</span></h1>
-    <p>先核实双方情况。接手后可查看本单交接材料，结案后权限自动收回。</p></div>
+  <div><h1>交接协助</h1>
+    <p>用于个人共享物品。核实后可接手该单，协助确认交付情况或代收归还的物品。</p></div>
   <a class="secondary-button" href="{% url 'loans' %}?status=delegated">我接手的交接</a>
 </div>
 {% for b in page %}
@@ -17,6 +17,12 @@
     <button class="primary-button">接手本单交接</button>
   </form>
 </section>
-{% empty %}<p class="content-panel empty-state">暂无需要你接手的交接申请。</p>{% endfor %}
+{% empty %}
+<section class="content-panel empty-state">
+  <h2>暂无待接手的申请</h2>
+  <p>借用人联系不上物主并申请协助，或物主账号已停用且交接尚无人接手时，申请会显示在这里。</p>
+  <a class="table-action" href="{% url 'loans' %}">办理社团物品借还</a>
+</section>
+{% endfor %}
 {% include 'club/_pagination.html' %}
 {% endblock %}

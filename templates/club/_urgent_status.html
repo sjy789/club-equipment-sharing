@@ -1,0 +1,1 @@
+<span class="status-pill {% if t.status == 'approved' %}status-completed{% elif t.is_open %}status-pending{% endif %}">{% if t.ready %}待最终批准{% else %}{{ t.get_status_display }}{% endif %}</span>

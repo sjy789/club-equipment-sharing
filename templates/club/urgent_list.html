@@ -1,0 +1,23 @@
+{% extends 'workspace/base.html' %}
+{% block title %}紧急预约 · CLUBSHARE{% endblock %}
+{% block workspace_content %}
+<div class="page-heading">
+  <div><h1>{% if is_manager %}紧急预约{% else %}紧急预约与协商{% endif %}</h1>
+  <p>{% if is_manager %}审核原因后联系原预约人。全员同意后，再批准新预约。{% else %}查看自己的申请，或回复管理员发来的让出请求。{% endif %}</p></div>
+  {% if not is_manager %}<a class="primary-button" href="{% url 'urgent_new' %}">申请紧急预约</a>{% endif %}
+</div>
+<section class="content-panel table-scroll">
+  <table class="data-table compact-mobile">
+    <thead><tr><th>物品</th><th>期望借用时间</th><th>{% if is_manager %}申请人{% else %}类型{% endif %}</th><th>进度</th><th></th></tr></thead>
+    <tbody>{% for t in page %}
+      <tr><td><strong>{{ t.item.name }}</strong><small>{{ t.item.code }}</small></td>
+        <td>{{ t.start|date:"m-d H:i" }} 至 {{ t.end|date:"m-d H:i" }}</td>
+        <td>{% if is_manager %}{{ t.applicant.name }}{% elif t.applicant_id == user.pk %}我的申请{% else %}让出请求{% endif %}</td>
+        <td>{% include "club/_urgent_status.html" %}</td>
+        <td><a class="table-action" href="{% url 'urgent_detail' t.pk %}">{% if t.is_open %}查看并处理{% else %}查看详情{% endif %}</a></td>
+      </tr>
+    {% empty %}<tr><td class="empty-cell" colspan="5">暂无紧急预约或协商请求。</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% include 'club/_pagination.html' %}
+{% endblock %}

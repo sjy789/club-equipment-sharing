@@ -4,5 +4,5 @@
 {% elif loan.booking.handover_late %}<span class="status-pill status-danger">交接超时</span>
 {% elif loan.booking.status == 'handover' %}<span class="status-pill status-handover">待收货</span>
 {% elif loan.return_requested_at %}<span class="status-pill status-handover">待验收</span>
-{% elif loan.is_overdue %}<span class="status-pill status-danger">逾期未还</span>
-{% else %}<span class="status-pill status-in_use">借用中</span>{% endif %}
+{% elif loan.is_overdue %}<span class="status-pill status-danger">逾期未归还</span>
+{% else %}<span class="status-pill status-in_use">使用中</span>{% endif %}

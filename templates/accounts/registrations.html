@@ -4,7 +4,7 @@
 <div class="page-heading"><div><p class="eyebrow">MEMBERSHIP</p>
 <h1>{% if history %}审核记录{% else %}注册审核{% endif %}<span class="accent-text">。</span></h1>
 <p>请对照社团名册核实身份。审核通过后成员可以借用和发布物品。</p></div></div>
-{% include 'accounts/_member_tabs.html' %}
+
 <form class="filter-bar" method="get">
   {% if history %}<input type="hidden" name="tab" value="history">{% endif %}
   <label>搜索申请人<input name="q" value="{{ request.GET.q }}" placeholder="姓名、学号或账号"></label><button class="primary-button">搜索</button>
