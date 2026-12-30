@@ -14,7 +14,7 @@ class LocalDateTime(forms.DateTimeInput):
     input_type = "datetime-local"
 
     def __init__(self, **kwargs):
-        super().__init__(format="%Y-%m-%dT%H:%M", **kwargs)
+        super().__init__(format="%Y-%m-%dT%H:%M", attrs={"step": 900}, **kwargs)
 
 
 class ReservationForm(forms.Form):
@@ -24,7 +24,7 @@ class ReservationForm(forms.Form):
             self.fields["items"].queryset = inventory
 
     purpose = forms.CharField(label="借用用途", max_length=300, widget=forms.TextInput(attrs={"placeholder": "例如：周末社团活动拍摄"}))
-    items = forms.ModelMultipleChoiceField(label="选择主物品（可以多选）", queryset=Item.objects.all(), widget=forms.SelectMultiple(attrs={"size": 8}))
+    items = forms.ModelMultipleChoiceField(label="借用物品", queryset=Item.objects.all(), widget=forms.CheckboxSelectMultiple())
     start = forms.DateTimeField(label="开始时间", widget=LocalDateTime())
     end = forms.DateTimeField(label="约定归还时间", widget=LocalDateTime())
     substitute = forms.BooleanField(label="接受同一出借方提供的同等替代物品", required=False)
@@ -39,7 +39,8 @@ class ReservationForm(forms.Form):
 
 class FlexibleForm(forms.Form):
     purpose = forms.CharField(label="借用用途", max_length=300)
-    hours = forms.DecimalField(label="连续借用时长（小时，1 天填 24）", min_value=.25, max_value=720, decimal_places=2)
+    hours = forms.DecimalField(label="连续借用时长（小时，0.25 小时为 15 分钟）", min_value=.25, max_value=720, decimal_places=2,
+                               widget=forms.NumberInput(attrs={"step": "0.25"}))
     preference = forms.ChoiceField(label="推荐偏好", choices=[("time", "时间优先"), ("item", "指定物品优先")])
     notes = forms.CharField(label="备注", required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 3}))
 
@@ -105,7 +106,7 @@ class ItemForm(EquipmentForm):
 
     class Meta:
         model = Item
-        fields = ["code", "name", "category", "brand", "model", "parameters", "location", "description", "status", "bookable", "approval_mode", "inspection_mode", "tags", "substitutes"]
+        fields = ["code", "name", "category", "brand", "model", "parameters", "location", "description", "status", "bookable", "approval_mode", "tags", "substitutes"]
         widgets = {"parameters": forms.Textarea(attrs={"rows": 2}), "description": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, **kwargs):
@@ -120,7 +121,7 @@ class ItemForm(EquipmentForm):
 
 
 class SharingForm(EquipmentForm):
-    min_trust = forms.IntegerField(label="最低信任分", min_value=60, max_value=100,
+    min_trust = forms.IntegerField(label="最低信用分", min_value=60, max_value=100,
         required=False, help_text="留空沿用社团门槛 60 分。")
     picture = forms.FileField(label="物品照片（封面）", required=False,
         widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png"}))
@@ -204,9 +205,9 @@ class TagForm(forms.ModelForm):
 class RuleForm(forms.ModelForm):
     class Meta:
         model = Rule
-        fields = ["name", "handling_open", "handling_close", "slot_minutes", "max_days", "advance_days", "max_items", "pickup_early_minutes", "reminder_minutes", "waitlist_cooldown_minutes", "max_photos", "photo_mb",
+        fields = ["name", "handling_open", "handling_close", "max_days", "advance_days", "max_items", "pickup_early_minutes", "reminder_minutes", "waitlist_cooldown_minutes", "max_photos", "photo_mb",
                   "reward", "no_show", "late", "very_late", "damage", "loss"]
-        labels = {"name": "社团名称", "handling_open": "借还办理开始（小时）", "handling_close": "借还办理结束（小时）", "slot_minutes": "预约粒度（分钟）", "max_days": "单次最长借用天数", "advance_days": "最多提前预约天数", "max_items": "每单主物品数量上限", "pickup_early_minutes": "允许提前领用（分钟）", "reminder_minutes": "到期前提醒（分钟）", "waitlist_cooldown_minutes": "候补机会提醒冷却（分钟）", "max_photos": "每份检查记录照片上限", "photo_mb": "单张照片上限（MB）"}
+        labels = {"name": "社团名称", "handling_open": "个人物品办理开始（小时）", "handling_close": "个人物品办理结束（小时）", "max_days": "单次最长借用天数", "advance_days": "最多提前预约天数", "max_items": "每单主物品数量上限", "pickup_early_minutes": "允许提前领用（分钟）", "reminder_minutes": "到期前提醒（分钟）", "waitlist_cooldown_minutes": "候补机会提醒冷却（分钟）", "max_photos": "每份检查记录照片上限", "photo_mb": "单张照片上限（MB）"}
 
     def clean(self):
         data = super().clean()
@@ -218,8 +219,6 @@ class RuleForm(forms.ModelForm):
                 self.add_error(key, f"允许范围 {low}—{high}。")
         if data.get("handling_open", 0) >= data.get("handling_close", 24):
             self.add_error("handling_close", "办理结束必须晚于开始。")
-        if data.get("slot_minutes") not in {15, 30, 60}:
-            self.add_error("slot_minutes", "支持 15、30、60 分钟。")
         return data
 
 

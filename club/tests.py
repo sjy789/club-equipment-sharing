@@ -71,7 +71,14 @@ class FixtureMixin:
     def checkout(self, b):
         self.now = b.current_plan.start + timedelta(minutes=5)
         b = s.checkout(self.admin, b.pk, b.version, {str(i.pk): self.payload(s.snapshot_item(i)) for i in s.plan_items(b.current_plan)})
-        return s.confirm_receipt(b.owner, b.pk, b.version)
+        self.assertEqual(b.status, "in_use")
+        return b
+
+    def legacy_competitor(self, **kwargs):
+        # Earlier versions could store competing pending requests. Keep testing
+        # arbitration for those rows, independently of the new submission lock.
+        with patch("club.services.pending_lines", return_value=s.PlanItem.objects.none()):
+            return self.book(owner=self.other, **kwargs)
 
 
 class ClubBusinessTests(FixtureMixin, TestCase):
@@ -131,7 +138,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
 
     def test_combo_approval_has_no_partial_occupancy(self):
         combo = self.book(items=[self.item, self.second])
-        competitor = self.book(owner=self.other, items=[self.second])
+        competitor = self.legacy_competitor(items=[self.second])
         s.approve(self.admin, competitor.pk, override=True, reason="测试先行批准的冲突")
         with self.assertRaises(s.BusinessError):
             s.approve(self.admin, combo.pk)
@@ -170,14 +177,14 @@ class ClubBusinessTests(FixtureMixin, TestCase):
     def test_category_fairness_does_not_mix_sports_with_camera(self):
         past = self.approved(items=[self.ball], start=self.start + timedelta(days=1), end=self.end + timedelta(days=1))
         candidate = self.book()
-        earlier = self.book(owner=self.other)
+        earlier = self.legacy_competitor()
         self.assertEqual(s.fairness_info(candidate.proposed_plan)[0]["minutes"], 0)
         self.assertEqual(s.fairness_blockers(candidate.proposed_plan), [])
 
     def test_fairness_order_enforced_and_override_audited(self):
         first = self.book()
         self.now += timedelta(seconds=1)
-        second = self.book(owner=self.other)
+        second = self.legacy_competitor()
         self.assertIn(first.number, s.fairness_blockers(second.proposed_plan))
         with self.assertRaises(s.BusinessError):
             s.approve(self.admin, second.pk)
@@ -191,7 +198,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
     def test_fair_batch_snapshot_and_deterministic_results(self):
         first = self.book()
         self.now += timedelta(seconds=1)
-        self.book(owner=self.other)
+        self.legacy_competitor()
         batch = s.fair_allocate(self.admin)
         self.assertEqual(batch.results[0]["booking"], first.number)
         self.assertEqual(batch.results[0]["result"], "已批准")
@@ -221,7 +228,7 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         b = self.approved()
         original = b.current_plan
         b = s.submit(self.member, self.data([self.second]), "调整", selection={"items": [self.second.pk], "start": self.start, "end": self.end}, booking_id=b.pk, expected=b.version)
-        competitor = self.book(owner=self.other, items=[self.second])
+        competitor = self.legacy_competitor(items=[self.second])
         s.approve(self.admin, competitor.pk, override=True, reason="测试新方案冲突")
         with self.assertRaises(s.BusinessError):
             s.approve(self.admin, b.pk, b.version)
@@ -262,13 +269,11 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         self.assertEqual(b.loans.count(), 2)
         first, second = list(b.loans.order_by("id"))
         self.now += timedelta(minutes=20)
-        s.request_return(first.borrower, first.pk)
         s.return_item(self.admin, first.pk, self.payload(first.snapshot))
         s.return_item(self.admin, first.pk, {})
         b.refresh_from_db()
         self.assertEqual(b.status, "in_use")
         self.assertTrue(Loan.objects.filter(pk=second.pk, returned_at__isnull=True).exists())
-        s.request_return(second.borrower, second.pk)
         s.return_item(self.admin, second.pk, self.payload(second.snapshot))
         b.refresh_from_db()
         self.assertEqual(b.status, "completed")
@@ -288,7 +293,6 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         Accessory.objects.filter(item=self.item).update(quantity=99)
         self.assertEqual(loan.snapshot["accessories"][0]["quantity"], 2)
         self.now += timedelta(minutes=30)
-        s.request_return(loan.borrower, loan.pk)
         s.return_item(self.admin, loan.pk, self.payload(loan.snapshot))
         self.assertEqual(loan.inspections.get(phase="in").checklist[0]["quantity"], 2)
 
@@ -299,7 +303,6 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         loan = first.loans.get()
         payload = self.payload(loan.snapshot)
         payload["checklist"][0] = {"quantity": 0, "condition": "missing"}
-        s.request_return(loan.borrower, loan.pk)
         s.return_item(self.admin, loan.pk, payload)
         self.item.refresh_from_db()
         future.refresh_from_db()
@@ -375,7 +378,6 @@ class ClubBusinessTests(FixtureMixin, TestCase):
         loan = b.loans.get()
         self.now = self.end - timedelta(minutes=10)
         schedule()
-        s.request_return(loan.borrower, loan.pk)
         s.return_item(self.admin, loan.pk, self.payload(loan.snapshot))
         process_jobs()
         self.assertFalse(Notice.objects.filter(event_key__startswith="due:").exists())
@@ -427,7 +429,7 @@ class ClubPageTests(FixtureMixin, TestCase):
             self.client.force_login(user)
             paths = ["/workspace/", "/workspace/account/", "/items/", f"/items/{self.item.pk}/", "/bookings/", "/bookings/new/", "/bookings/new/?kind=flex", f"/bookings/{b.pk}/", "/loans/", "/notices/", "/faults/", "/faults/new/", "/statistics/"]
             if user == self.admin:
-                paths += ["/items/new/", f"/items/{self.item.pk}/edit/", "/categories/", "/members/", "/rules/", "/audits/", "/tasks/", "/fairness/", f"/bookings/{b.pk}/checkout/", f"/faults/{fault.pk}/"]
+                paths += ["/items/new/", f"/items/{self.item.pk}/edit/", "/categories/", "/members/", "/rules/", "/audits/", "/tasks/", "/fairness/", f"/faults/{fault.pk}/"]
             for path in paths:
                 with self.subTest(user=user.username, path=path):
                     self.assertEqual(self.client.get(path).status_code, 200)
@@ -511,7 +513,7 @@ class PostgresConcurrencyTests(FixtureMixin, TransactionTestCase):
         if connection.vendor != "postgresql":
             self.skipTest("Real concurrency acceptance requires PostgreSQL")
         first = self.book()
-        second = self.book(owner=self.other)
+        second = self.legacy_competitor()
         barrier = Barrier(2)
         def work(booking_id):
             close_old_connections()
@@ -558,7 +560,6 @@ class PostgresConcurrencyTests(FixtureMixin, TransactionTestCase):
         b = self.checkout(self.approved(items=[self.ball]))
         loan = b.loans.get()
         self.now = self.end + timedelta(minutes=30)
-        s.request_return(self.member, loan.pk)
         barrier = Barrier(2)
 
         def work(_):

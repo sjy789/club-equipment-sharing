@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
+from .trust import score
 from .models import Booking, Credit, Loan, Notice, Occupancy, Plan, Rule, Task
 from .services import (audit, booking_notice, business, clock, close_proposal, enqueue,
                        fingerprint, parse_datetime, receivers, rule, search)
@@ -44,7 +45,10 @@ def schedule():
         else:
             continue
         attempt = loan.inspections.filter(phase="request").count()
-        booking_notice(loan.booking, title, f"{loan.item.code} 的约定归还时间为 {timezone.localtime(loan.plan.end):%m月%d日 %H:%M}。",
+        body = f"{loan.snapshot['name']}（{loan.snapshot['code']}）应于 {timezone.localtime(loan.plan.end):%m月%d日 %H:%M} 前归还。"
+        if key == "overdue":
+            body += f"当前信用分 {score(loan.borrower_id)} 分，请尽快线下归还。"
+        booking_notice(loan.booking, title, body,
             f"{key}:{loan.pk}:{loan.plan_id}:{attempt}",
             {"loan": loan.pk, "plan": loan.plan_id})
         if key == "overdue" or loan.item.owner_id:

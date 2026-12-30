@@ -22,6 +22,7 @@ from PIL import Image, UnidentifiedImageError
 
 from accounts.models import User
 from . import trust
+from .availability import busy_periods, pending_lines
 from .models import (Accessory, Audit, Booking, Category, Credit, Decision, FairBatch,
                      Fault, Inspection, Item, Loan, Notice, Occupancy, Photo, Plan,
                      PlanItem, Rule, Tag, Task)
@@ -270,7 +271,7 @@ def covers_period(item, start, end):
     return item.owner.is_active and any(w.start <= start and w.end >= end for w in item.sharing_windows.all())
 
 
-def available(item, start, end, exclude_booking=None, borrower_id=None):
+def available(item, start, end, exclude_booking=None, borrower_id=None, *, reviewing=False):
     if borrower_id and not Item.objects.filter(pk=item.pk).filter(
             trust.eligible(trust.score(borrower_id), int((end-start).total_seconds() / 60))).exists():
         return False
@@ -281,6 +282,10 @@ def available(item, start, end, exclude_booking=None, borrower_id=None):
     if exclude_booking:
         occupied = occupied.exclude(plan__booking_id=exclude_booking)
     if occupied.exists():
+        return False
+    # Previously submitted competitors are resolved by the approval queue.
+    if not reviewing and pending_lines(exclude_booking).filter(
+            item=item, plan__start__lt=end, plan__end__gt=start).exists():
         return False
     # An overdue physical item has no trustworthy future release time.
     return not Loan.objects.filter(item=item, returned_at__isnull=True, plan__end__lte=clock()).exists()
@@ -306,7 +311,7 @@ def assign_slots(slots):
     return [objects[item_id] for item_id, index in sorted(assigned.items(), key=lambda pair: pair[1])]
 
 
-def match_items(requirements, start, end, selected_ids=None, exclude_booking=None, *, borrower_id=None):
+def match_items(requirements, start, end, selected_ids=None, exclude_booking=None, *, borrower_id=None, reviewing=False):
     slots = []
     selected = set(selected_ids) if selected_ids is not None else None
     pool_items = inventory(borrower_id) if borrower_id else Item.objects.select_related("owner")
@@ -315,7 +320,7 @@ def match_items(requirements, start, end, selected_ids=None, exclude_booking=Non
         pool_items = pool_items.filter(trust.eligible(points, int((end - start).total_seconds() / 60)))
     for requirement in requirements:
         pool = [i for i in item_pool(requirement, pool_items)
-                if (selected is None or i.pk in selected) and available(i, start, end, exclude_booking)]
+                if (selected is None or i.pk in selected) and available(i, start, end, exclude_booking, reviewing=reviewing)]
         slots.extend([pool] * requirement["quantity"])
     if selected is not None and len(selected) != len(slots):
         raise BusinessError("物品数量不符，或同一实物被重复选择。")
@@ -348,12 +353,8 @@ def search(data, exclude_booking=None, limit=8, *, borrower_id=None):
         return []
     candidate_ids = {item.pk for pool in pools for item in pool}
     overdue_ids = set(Loan.objects.filter(item_id__in=candidate_ids, returned_at__isnull=True, plan__end__lte=clock()).values_list("item_id", flat=True))
-    occupancy = Occupancy.objects.filter(item_id__in=candidate_ids, active=True)
-    if exclude_booking:
-        occupancy = occupancy.exclude(plan__booking_id=exclude_booking)
-    intervals = {}
-    for item_id, begin, finish in occupancy.values_list("item_id", "start", "end"):
-        intervals.setdefault(item_id, []).append((begin, finish))
+    intervals = busy_periods(candidate_ids, clock(), clock() + timedelta(days=r.advance_days + r.max_days),
+                             exclude_booking)
     results = []
     seen = set()
     for window in data["windows"]:
@@ -424,7 +425,7 @@ def validate_plan(plan):
     duration = int((plan.end - plan.start).total_seconds() // 60)
     validate_time(plan.start, plan.end, plan.windows, duration)
     ids = list(plan.lines.values_list("item_id", flat=True))
-    matched = match_items(plan.requirements, plan.start, plan.end, ids, b.pk, borrower_id=b.owner_id)
+    matched = match_items(plan.requirements, plan.start, plan.end, ids, b.pk, borrower_id=b.owner_id, reviewing=True)
     if not matched or any(i.owner_id != b.lender_id for i in matched):
         raise BusinessError("整组物品当前无法借用，请检查共享时段、物品状态、正式占用及逾期情况。")
 
@@ -531,7 +532,7 @@ def submit(actor, data, purpose, notes="", selection=None, wait=False, booking_i
         checked = selection["items"] if selection and not wait else [
             req["item"] for req in data["requirements"] if not req["substitute"]]
         if Item.objects.filter(pk__in=checked).exclude(trust.eligible(points, data["duration_minutes"])).exists():
-            raise BusinessError("请检查物主要求的最低信任分和最长借用时间。")
+            raise BusinessError("请检查物主要求的最低信用分和最长借用时间。")
     items = None
     if selection and not wait:
         start, end = validate_time(selection["start"], selection["end"], data["windows"], data["duration_minutes"])
@@ -539,7 +540,7 @@ def submit(actor, data, purpose, notes="", selection=None, wait=False, booking_i
         list(Item.objects.select_for_update(of=('self',)).filter(pk__in=selected_ids).order_by("pk"))
         items = match_items(data["requirements"], start, end, selected_ids, b.pk if b else None, borrower_id=actor.pk)
         if not items:
-            raise BusinessError("该方案不可用。借用须完整落在物主公布的一个共享时段内，且不能与已有预约冲突。可重新搜索或加入候补。")
+            raise BusinessError("所选物品在该时段不可用，请重新选择空闲时段或加入候补。")
         if b and b.plans.exists() and b.lender_id != items[0].owner_id:
             raise BusinessError("更换出借方请另建预约，原申请保持不变。")
         if not items[0].owner_id and actor.role == User.Role.MANAGER and not managers().exclude(pk=actor.pk).exists():
@@ -647,7 +648,8 @@ def approve(actor, booking_id, expected=None, reason="", override=False, snapsho
     b.version += 1
     b.save()
     audit(actor, "简化审批通过" if system else "审批通过", b, reason=reason, details={"plan": plan.number, "override": bool(override)})
-    booking_notice(b, "预约已批准", f"{b.number} 的方案 {plan.number} 已生效，请按约定时间办理领用。",
+    pickup = "、".join(f"{line.snapshot['name']}（{line.snapshot['location']}）" for line in plan.lines.all())
+    booking_notice(b, "预约已批准", f"请于 {timezone.localtime(plan.start):%m月%d日 %H:%M} 线下领取{pickup}。",
                    f"approved:{plan.pk}", {"approved": plan.pk})
     return b
 
@@ -826,7 +828,7 @@ def save_inspection(loan, actor, phase, rows, notes, prepared):
 
 
 @business
-def checkout(actor, booking_id, expected, checks):
+def checkout(actor, booking_id, expected, checks=None):
     b = Booking.objects.select_for_update(of=('self',)).select_related("current_plan", "owner").get(pk=booking_id)
     require_handler(actor, b.lender_id)
     if actor.pk == b.owner_id:
@@ -836,7 +838,10 @@ def checkout(actor, booking_id, expected, checks):
     version(b, expected)
     if b.status != "approved" or not b.current_plan or not b.owner.is_active:
         raise BusinessError("当前申请不能领用。")
-    handling_time()
+    if b.lender_id:
+        handling_time()
+        if checks is None:
+            raise BusinessError("请核对个人物品的交接清单。")
     plan = b.current_plan
     if not plan.start - timedelta(minutes=rule().pickup_early_minutes) <= clock() < plan.end:
         raise BusinessError("当前不在允许领用时段。")
@@ -848,10 +853,16 @@ def checkout(actor, booking_id, expected, checks):
             raise BusinessError("尚未进入物主公布的共享时段，或该时段已无法覆盖整次借用。")
         if item.status != "normal" or Loan.objects.filter(item=item, returned_at__isnull=True).exists():
             raise BusinessError(f"{item.code} 状态异常或尚未实际归还，整组不能领用。")
-        if Occupancy.objects.filter(item=item, active=True, start__lt=clock(), end__gt=clock()).exclude(plan=plan).exists():
-            raise BusinessError("提前领用会影响当前预约，请等待约定开始时间。")
-        payload = checks.get(str(item.pk), {})
+        now = clock()
+        if now < plan.start and (
+                Occupancy.objects.filter(item=item, active=True, start__lt=plan.start, end__gt=now).exclude(plan=plan).exists()
+                or pending_lines(b.pk).filter(item=item, plan__start__lt=plan.start, plan__end__gt=now).exists()):
+            raise BusinessError("提前领用会影响其他预约，请等待约定开始时间。")
         snapshot = snapshot_item(item)
+        if checks is None:
+            staged.append((item, snapshot, None, [], ""))
+            continue
+        payload = checks.get(str(item.pk), {})
         rows = inspect_payload(snapshot, payload)
         prepared = prepare_photos(payload.get("photos", []))
         if snapshot["inspection_mode"] == "full" and not prepared:
@@ -859,16 +870,26 @@ def checkout(actor, booking_id, expected, checks):
         staged.append((item, snapshot, rows, prepared, payload.get("notes", "")))
     for item, snapshot, rows, prepared, notes in staged:
         loan = Loan.objects.create(booking=b, plan=plan, item=item, borrower=b.owner, checkout_by=actor, snapshot=snapshot, checked_out_at=clock())
-        save_inspection(loan, actor, "out", rows, notes, prepared)
+        if rows is not None:
+            save_inspection(loan, actor, "out", rows, notes, prepared)
+        if loan.checked_out_at < plan.start:
+            Occupancy.objects.filter(plan=plan, item=item, active=True).update(start=loan.checked_out_at)
     if b.proposed_plan_id:
         close_proposal(b, "superseded", actor)
         booking_notice(b, "改期申请已撤回", "已按原方案办理交付，待审改期同时结束。", f"superseded:{plan.pk}")
-    b.status = "handover"
+    if b.lender_id:
+        b.status = "handover"
+        audit(actor, "出借方确认交付", b)
+        booking_notice(b, "请确认收货", "请现场核对清单和物品，收到整组物品后确认收货。", f"checkout:{plan.pk}",
+                       {"handover": b.pk, "issue": False})
+    else:
+        b.status, b.received_at = "in_use", clock()
+        audit(actor, "管理员确认借出", b)
+        names = "、".join(f"{i.name}（{i.code}）" for i in items)
+        booking_notice(b, "物品已借出", f"{names}已借出，请于 {timezone.localtime(plan.end):%Y年%m月%d日 %H:%M} 前线下归还。",
+                       f"checkout:{plan.pk}")
     b.version += 1
     b.save()
-    audit(actor, "出借方确认交付", b)
-    booking_notice(b, "请确认收货", "请现场核对清单和物品，收到整组物品后确认收货。", f"checkout:{plan.pk}",
-                   {"handover": b.pk, "issue": False})
     return b
 
 
@@ -924,7 +945,7 @@ def failed_handover(actor, booking_id, expected, reason=None):
         b.plans.filter(status__in=["draft", "approved"]).update(status="invalid")
         b.proposed_plan, b.status = None, "cancelled"
         audit(actor, "出借方确认未交付，撤销交接", b)
-        booking_notice(b, "双方确认未交付", "本次预约已取消，未计入借用和信任分。", f"void:{b.pk}")
+        booking_notice(b, "双方确认未交付", "本次预约已取消，未计入借用和信用分。", f"void:{b.pk}")
     b.version += 1
     b.save()
     return b
@@ -1020,6 +1041,8 @@ def request_return(actor, loan_id, notes="", photos=(), expected=None):
     loan = Loan.objects.select_for_update(of=("self",)).select_related("booking", "item").get(pk=loan_id)
     b = loan.booking
     own(actor, b)
+    if not b.lender_id:
+        raise BusinessError("社团物品线下归还后由管理员确认，无需申请。")
     if loan.return_requested_at:
         return loan
     version(b, expected)
@@ -1059,19 +1082,27 @@ def decline_return(actor, loan_id, expected, reason):
 
 
 @business
-def return_item(actor, loan_id, payload, expected=None):
+def return_item(actor, loan_id, payload=None, expected=None):
     loan = Loan.objects.select_for_update(of=('self',)).select_related("booking", "item").get(pk=loan_id)
     require_receiver(actor, loan.booking)
     if loan.returned_at:
         return loan
     version(loan.booking, expected)
-    if loan.booking.status != "in_use" or not loan.return_requested_at:
-        raise BusinessError("请先由借用人确认收货并发起归还。")
-    handling_time()
-    rows = inspect_payload(loan.snapshot, payload, returning=True)
-    prepared = prepare_photos(payload.get("photos", []))
-    if loan.snapshot["inspection_mode"] == "full" and not prepared:
-        raise BusinessError("请上传至少一张归还照片。")
+    if loan.booking.status != "in_use":
+        raise BusinessError("只能归还借用中的物品。")
+    if loan.booking.lender_id:
+        if not loan.return_requested_at or payload is None:
+            raise BusinessError("请先由借用人确认收货并发起归还。")
+        handling_time()
+    inspected = payload is not None
+    rows, prepared = [], []
+    if inspected:
+        rows = inspect_payload(loan.snapshot, payload, returning=True)
+        prepared = prepare_photos(payload.get("photos", []))
+        if loan.snapshot["inspection_mode"] == "full" and not prepared:
+            raise BusinessError("请上传至少一张归还照片。")
+    else:
+        payload = {}
     state = payload.get("state", "normal")
     if state not in {"normal", "check", "damaged", "repair"}:
         raise BusinessError("归还状态无效。")
@@ -1081,7 +1112,8 @@ def return_item(actor, loan_id, payload, expected=None):
     loan.returned_at, loan.return_by = clock(), actor
     finish_loan_prompts(loan)
     loan.save(update_fields=["returned_at", "return_by"])
-    save_inspection(loan, actor, "in", rows, payload.get("notes", ""), prepared)
+    if inspected:
+        save_inspection(loan, actor, "in", rows, payload.get("notes", ""), prepared)
     Occupancy.objects.filter(plan=loan.plan, item=loan.item).update(active=False)
     if state != "normal":
         fault = Fault.objects.create(item=loan.item, booking=loan.booking, reporter=actor,
@@ -1098,7 +1130,14 @@ def return_item(actor, loan_id, payload, expected=None):
         lender_notice(b, "受托管理员已验收", f"{loan.item.code} 已由 {actor.name} 代收，请联系管理员取回。", f"received:{loan.pk}")
     if b.status == "completed" and not b.has_loss:
         trust.settle(b)
-    booking_notice(b, "归还已确认", f"{loan.item.code} 已实际归还。" + ("另有异常待处理。" if state != "normal" else ""), f"return:{loan.pk}")
+    late = (loan.return_requested_at or loan.returned_at) > loan.plan.end
+    result = "已逾期归还" if late else "已按时归还"
+    body = f"{loan.snapshot['name']}（{loan.snapshot['code']}）{result}，当前信用分 {trust.score(b.owner_id)} 分。"
+    if state != "normal":
+        body += "另有异常待处理，请联系出借方。"
+    if b.status == "in_use":
+        body += "本单还有物品未归还，全部归还后统一计分。"
+    booking_notice(b, "归还已确认", body, f"return:{loan.pk}")
     return loan
 
 

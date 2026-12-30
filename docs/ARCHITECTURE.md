@@ -66,10 +66,11 @@ stateDiagram-v2
     waitlisted --> pending: 确认机会
     pending --> approved: 整组批准
     pending --> rejected: 驳回并说明原因
-    approved --> handover: 出借方交付并锁定实物
+    approved --> in_use: 社团管理员确认借出
+    approved --> handover: 个人物主交付并锁定实物
     handover --> in_use: 借用人确认整组收货
     handover --> cancelled: 双方确认未交付
-    in_use --> in_use: 逐件申请归还、退回申请或部分验收
+    in_use --> in_use: 部分归还或个人物品申请验收
     in_use --> completed: 全部实际归还
     approved --> needs_adjustment: 异常失效并释放整组计划
     needs_adjustment --> approved: 确认新方案并获批
@@ -85,6 +86,6 @@ stateDiagram-v2
 
 主动调整时主申请仍保留有效 `current_plan`，新修订在 `proposed_plan` 等待审批；整体替换成功才生效。故障失效的旧方案保持 invalid，驳回调整不会恢复。in_use 不接受取消或未领用调整。运行状态、计划占用、实际借出分别记录；维修完成不等于归还。
 
-参与者：成员、管理员、后台进程。关键交互：提交不占用；审批再次检查角色、版本、条件和公平；事务内同时保存占用、指标、审计和待投递事件；提交后 worker 处理通知。领用整组成功，归还逐件确认。
+参与者：成员、管理员、后台进程。关键交互：提交时用待审方案保留时段。审批再次检查角色、版本、条件和公平，并在事务内保存正式占用、指标、审计和待投递事件。提交后 worker 处理通知。领用整组成功，归还逐件确认。
 
 建议分工：A 负责账号、物品、故障、审计统计和部署；B 负责申请、版本、审批执行、占用、借还与照片；C 负责匹配、公平、恢复推荐、候补和任务通知。三人共同维护公共模型、服务边界和测试。

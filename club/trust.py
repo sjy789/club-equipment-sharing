@@ -35,15 +35,15 @@ def check(member_id, requirements, automatic=False):
     points = score(member_id)
     maximum = limit(points)
     if maximum == 0:
-        raise s.BusinessError("信任分低于 60，暂不能新预约。可以在信任分页面查看记录或申诉。")
+        raise s.BusinessError("信用分低于 60，暂不能新预约。可以在信用分页面查看记录或申诉。")
     if maximum and sum(r["quantity"] for r in requirements) > maximum:
-        raise s.BusinessError(f"当前信任分 {points}，每单最多借用 {maximum} 件。")
+        raise s.BusinessError(f"当前信用分 {points}，每单最多借用 {maximum} 件。")
     if automatic and points < 75:
-        raise s.BusinessError("信任分不足 75，请单独人工审批。")
+        raise s.BusinessError("信用分不足 75，请单独人工审批。")
     return points
 
 
-def record(member, key, change, reason, *, booking=None, actor=None):
+def record(member, key, change, reason, *, booking=None, actor=None, notify=True):
     if TrustEntry.objects.filter(event_key=key).exists():
         return
     before = score(member.pk)
@@ -51,10 +51,11 @@ def record(member, key, change, reason, *, booking=None, actor=None):
     entry = TrustEntry.objects.create(member=member, event_key=key, before=before, score=after,
         delta=after - before, reason=reason, actor=actor, booking=booking)
     # Do not include private appeal text in the lender's booking timeline.
-    s.audit(actor, "信任分记账", reason=reason, details={"entry": entry.pk, "member": member.pk,
+    s.audit(actor, "信用分记账", reason=reason, details={"entry": entry.pk, "member": member.pk,
         "booking": booking.pk if booking else None, "before": before, "after": after})
-    s.enqueue(member, "信任分记录更新", f"{reason}，本次 {entry.delta:+d} 分，当前 {after} 分。",
-              "/trust/", f"trust:{entry.pk}")
+    if notify:
+        s.enqueue(member, "信用分记录更新", f"{reason}，本次 {entry.delta:+d} 分，当前 {after} 分。",
+                  "/trust/", f"trust:{entry.pk}")
 
 
 def settle(booking):
@@ -72,7 +73,7 @@ def settle(booking):
         change, reason = 0, "归还存在异常，暂不奖励"
     else:
         change, reason = rules.reward, "按时归还"
-    record(booking.owner, f"settle:{booking.pk}", change, reason, booking=booking)
+    record(booking.owner, f"settle:{booking.pk}", change, reason, booking=booking, notify=False)
 
 
 def explain(text):
@@ -84,7 +85,7 @@ def explain(text):
 def manage(actor, member, kind, reason, *, booking_id=None, delta=0, token="", codes=""):
     s.manager(actor)
     if member.pk == actor.pk:
-        raise PermissionDenied("不能调整自己的信任分。")
+        raise PermissionDenied("不能调整自己的信用分。")
     reason = explain(reason)
     if kind == "manual":
         if not token or not -100 <= delta <= 100 or not delta:
@@ -116,7 +117,7 @@ def manage(actor, member, kind, reason, *, booking_id=None, delta=0, token="", c
     record(member, f"{key}:{booking.pk}", -getattr(s.rule(), kind), label + " · " + reason,
            booking=booking, actor=actor)
     if kind == "loss":
-        return "丢失物品已结案并暂停借用，信任分已更新。"
+        return "丢失物品已结案并暂停借用，信用分已更新。"
 
 
 def appeal(actor, entry, reason):
@@ -124,9 +125,9 @@ def appeal(actor, entry, reason):
         raise s.BusinessError("仅可对自己的扣分记录申诉一次。")
     entry.appeal = explain(reason)
     entry.save(update_fields=["appeal"])
-    s.audit(actor, "提交信任分申诉", details={"entry": entry.pk})
+    s.audit(actor, "提交信用分申诉", details={"entry": entry.pk})
     for admin in User.objects.filter(is_active=True, role="manager").exclude(pk=actor.pk):
-        s.enqueue(admin, "信任分申诉待处理", f"{actor.name} 提交了申诉。", "/trust/",
+        s.enqueue(admin, "信用分申诉待处理", f"{actor.name} 提交了申诉。", "/trust/",
                   f"appeal:{entry.pk}:{admin.pk}")
 
 
@@ -142,5 +143,5 @@ def resolve(actor, entry, reason, restore):
     if restore:
         record(entry.member, f"restore:{entry.pk}", -entry.delta, entry.decision,
                booking=entry.booking, actor=actor)
-    s.audit(actor, "处理信任分申诉", reason=entry.decision, details={"entry": entry.pk})
-    s.enqueue(entry.member, "信任分申诉已处理", entry.decision, "/trust/", f"decision:{entry.pk}")
+    s.audit(actor, "处理信用分申诉", reason=entry.decision, details={"entry": entry.pk})
+    s.enqueue(entry.member, "信用分申诉已处理", entry.decision, "/trust/", f"decision:{entry.pk}")

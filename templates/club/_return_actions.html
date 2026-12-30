@@ -10,7 +10,7 @@
           <button class="danger-button" name="action" value="decline_return">退回申请</button>
         </form>
       </details></div>
-    {% else %}{% include 'club/_handover_code.html' with code_id=loan.pk title="归还交接码" %}{% endif %}
+    {% endif %}
   {% elif b.owner_id == user.pk %}
     <form method="post" class="business-form" enctype="multipart/form-data">{% csrf_token %}
       <input type="hidden" name="version" value="{{ b.version }}"><input name="loan" type="hidden" value="{{ loan.pk }}">

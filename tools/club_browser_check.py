@@ -1,7 +1,6 @@
 """End-to-end browser acceptance with isolated, fully cleaned test fixtures."""
 import io
 import json
-import math
 import os
 from pathlib import Path
 import secrets
@@ -26,7 +25,7 @@ from accounts.services import throttle_keys
 from club import services as s
 from club.models import (Accessory, Audit, Booking, Category, Credit, Decision, FairBatch,
                         Fault, Inspection, Item, Loan, Notice, Occupancy, Photo, Plan,
-                        PlanItem, Rule, Task, TrustEntry)
+                        PlanItem, Task, TrustEntry)
 
 tag = secrets.token_hex(4)
 password = secrets.token_urlsafe(18)
@@ -47,11 +46,6 @@ buffer = io.BytesIO()
 image.save(buffer, "PNG")
 upload = {"name": "actual-browser-upload.png", "mimeType": "image/png", "buffer": buffer.getvalue()}
 base = "http://127.0.0.1:8000"
-original_rule = s.rule()
-saved_handling = (original_rule.handling_open, original_rule.handling_close)
-# The test includes a real checkout and return at the execution time. Temporary
-# 24h handling affects no approved terms and is restored in the finally block.
-Rule.objects.filter(pk=1).update(handling_open=0, handling_close=24)
 now = timezone.localtime()
 start = now.replace(second=0, microsecond=0) + timedelta(minutes=30 - now.minute % 30)
 end = start + timedelta(hours=26)
@@ -61,10 +55,6 @@ def check(label, value=True):
     if not value:
         raise AssertionError(label)
     report["checks"].append(label)
-
-
-def stamp(point):
-    return timezone.localtime(point).strftime("%Y-%m-%dT%H:%M")
 
 
 def watch(page):
@@ -85,12 +75,31 @@ def login(browser, user, mobile=False):
     return context, page
 
 
+def pick_time(page, name, point):
+    value = timezone.localtime(point)
+    widget = page.locator(f"#{name} + .quarter-picker")
+    widget.locator("input").fill(value.strftime("%Y-%m-%d"))
+    widget.locator("select").first.select_option(value.strftime("%H"))
+    widget.locator("select").last.select_option(value.strftime("%M"))
+
+
 def normal(page, selected, first, last, wait=False):
-    page.goto(base + "/bookings/new/")
+    page.goto(base + "/bookings/new/" + ("?kind=flex" if wait else ""))
     page.locator("#id_purpose").fill("浏览器验收：跨日组合预约")
-    page.locator("#id_items").select_option([str(i.pk) for i in selected])
-    page.locator("#id_start").fill(stamp(first))
-    page.locator("#id_end").fill(stamp(last))
+    if wait:
+        page.locator("#id_hours").fill(str((last - first).total_seconds() / 3600))
+        for index, item in enumerate(selected):
+            if index:
+                page.locator('[data-formset="demands"] [data-add-row]').click()
+            page.locator(f"#id_demands-{index}-category").select_option(str(category.pk))
+            page.locator(f"#id_demands-{index}-item").select_option(str(item.pk))
+        pick_time(page, "id_windows-0-start", first)
+        pick_time(page, "id_windows-0-end", last)
+    else:
+        for item in selected:
+            page.locator(f'input[name=items][value="{item.pk}"]').check()
+        pick_time(page, "id_start", first)
+        pick_time(page, "id_end", last)
     page.get_by_role("button", name="加入候补" if wait else "提交预约", exact=True).click()
     page.wait_for_url("**/bookings/*/")
     return int(page.url.rstrip("/").rsplit("/", 1)[1])
@@ -98,33 +107,26 @@ def normal(page, selected, first, last, wait=False):
 
 def approve(page, booking_id):
     page.goto(f"{base}/bookings/{booking_id}/")
-    page.get_by_role("button", name="批准整组方案", exact=True).click()
-    expect(page.get_by_text("整组方案已批准，请按约定时间办理交付。", exact=True)).to_be_visible()
+    page.get_by_role("button", name="审核通过", exact=True).click()
+    expect(page.get_by_text("预约已批准，请按约定时间线下交接。", exact=True)).to_be_visible()
 
 
-def inspect(page, path, selected, returning=False, missing=False):
-    page.goto(base + path)
-    for item in selected:
-        page.locator(f'[name="confirmed_{item.pk}"]').check()
-        page.locator(f'[name="photos_{item.pk}"]').set_input_files(upload)
-        if missing:
-            page.locator(f'[name="quantity_{item.pk}_0"]').fill("0")
-            page.locator(f'[name="condition_{item.pk}_0"]').select_option("missing")
-    page.get_by_role("button", name="确认这件已实际归还" if returning else "确认整组领用", exact=True).click()
-    page.wait_for_url("**/bookings/*/")
+def confirm(page, label, selector=""):
+    page.once("dialog", lambda dialog: dialog.accept())
+    container = page.locator(selector) if selector else page
+    container.get_by_role("button", name=label, exact=True).click()
 
 
 def cancel(page, booking_id):
     page.goto(f"{base}/bookings/{booking_id}/")
     page.once("dialog", lambda dialog: dialog.accept())
-    page.get_by_role("button", name="取消申请", exact=True).click()
+    page.get_by_role("button", name="取消预约", exact=True).click()
     expect(page.get_by_text("预约已取消，占用已释放。", exact=True)).to_be_visible()
 
 
 def cleanup():
     ids = [u.pk for u in users]
     with s.business_transaction():
-        Rule.objects.filter(pk=1).update(handling_open=saved_handling[0], handling_close=saved_handling[1])
         bookings = Booking.objects.filter(owner_id__in=ids)
         photos = Photo.objects.filter(inspection__loan__borrower_id__in=ids)
         for photo in photos:
@@ -181,32 +183,31 @@ try:
         approve(admin_page, booking_id)
         b.refresh_from_db()
         check("Administrator approves entire combination", Occupancy.objects.filter(plan=b.current_plan, active=True).count() == 2)
-        inspect(admin_page, f"/bookings/{booking_id}/checkout/", items[:2])
-        member_page.goto(f"{base}/bookings/{booking_id}/")
-        member_page.get_by_role("button", name="确认整组收货").click()
+        confirm(admin_page, "确认借出")
         b.refresh_from_db()
-        check("Real multipart photos and checklists produce two physical loans", b.status == "in_use" and b.loans.count() == 2)
+        check("Administrator checkout immediately creates two physical loans", b.status == "in_use" and b.loans.count() == 2)
         first, second = list(b.loans.order_by("id"))
-        photo = Photo.objects.filter(inspection__loan=first).first()
+        member_page.goto(f"{base}/bookings/{booking_id}/")
+        member_page.locator(".loan-record > details > summary").first.click()
+        member_page.locator(".loan-record details details summary").first.click()
+        member_page.locator('.loan-record input[name="photos"]').first.set_input_files(upload)
+        member_page.get_by_role("button", name="保存补充材料").first.click()
+        photo = Photo.objects.filter(inspection__loan__booking=b).get()
         check("Related member can view private photo", member_context.request.get(f"{base}/photos/{photo.pk}/").status == 200)
         outsider_context, outsider_page = login(browser, other)
         check("Another member cannot download the private photo", outsider_context.request.get(f"{base}/photos/{photo.pk}/?download=1").status == 404)
-        member_page.locator(f'form:has(input[name=loan][value="{first.pk}"]) button[value=request_return]').click()
-        inspect(admin_page, f"/loans/{first.pk}/return/", [items[0]], returning=True, missing=True)
+        confirm(admin_page, "确认归还", f'form[action="/loans/{first.pk}/return/"]')
         b.refresh_from_db()
         check("Partial return leaves remaining item actually borrowed", b.status == "in_use" and b.loans.filter(returned_at__isnull=True).count() == 1)
-        items[0].refresh_from_db()
-        check("Missing accessory automatically enters check state", items[0].status == "check")
-        member_page.reload()
-        member_page.locator(f'form:has(input[name=loan][value="{second.pk}"]) button[value=request_return]').click()
-        inspect(admin_page, f"/loans/{second.pk}/return/", [items[1]], returning=True)
+        confirm(admin_page, "确认归还", f'form[action="/loans/{second.pk}/return/"]')
         b.refresh_from_db()
         check("Entire booking completes only after all main items return", b.status == "completed")
-        member_page.goto(f"{base}/bookings/{booking_id}/")
-        member_page.screenshot(path=str(output / "club-record-photos.png"), full_page=True)
+        member_page.reload()
+        member_page.screenshot(path=str(output / "club-returns.png"), full_page=True)
         member_page.goto(base + "/statistics/")
         check("Personal statistics are backed by the two real loans", "2" in member_page.locator('.business-stats').inner_text())
-        fault = Fault.objects.filter(item=items[0]).get()
+        fault = s.report_fault(admin, items[0].pk, "检查时发现缺少附件", b.pk)
+        s.handle_fault(admin, fault.pk, "confirmed", "线下核实缺少附件")
         for action, notes in [("repair", "浏览器验收：补齐附件并检查"), ("resolved", "检查完成，恢复借用")]:
             admin_page.goto(f"{base}/faults/{fault.pk}/")
             admin_page.locator('[name="action"]').select_option(action)
@@ -228,8 +229,8 @@ try:
         member_page.locator('[data-formset="windows"] [data-add-row]').click()
         for index in range(2):
             window_start = start + timedelta(days=3 + index)
-            member_page.locator(f"#id_windows-{index}-start").fill(stamp(window_start))
-            member_page.locator(f"#id_windows-{index}-end").fill(stamp(window_start + timedelta(hours=5)))
+            pick_time(member_page, f"id_windows-{index}-start", window_start)
+            pick_time(member_page, f"id_windows-{index}-end", window_start + timedelta(hours=5))
         member_page.get_by_role("button", name="搜索可行方案", exact=True).click()
         expect(member_page.locator(".choice-card").first).to_be_visible()
         check("Dynamic multi-demand and multi-window form produces real recommendations", member_page.locator('.choice-card').count() > 1)
@@ -243,8 +244,8 @@ try:
         member_page.goto(f"{base}/bookings/{flexible_id}/edit/?kind=flex")
         for index in range(2):
             window_start = start + timedelta(days=6 + index)
-            member_page.locator(f"#id_windows-{index}-start").fill(stamp(window_start))
-            member_page.locator(f"#id_windows-{index}-end").fill(stamp(window_start + timedelta(hours=5)))
+            pick_time(member_page, f"id_windows-{index}-start", window_start)
+            pick_time(member_page, f"id_windows-{index}-end", window_start + timedelta(hours=5))
         member_page.get_by_role("button", name="搜索可行方案", exact=True).click()
         member_page.get_by_role("button", name="确认方案并提交", exact=True).first.click()
         member_page.wait_for_url(f"**/bookings/{flexible_id}/")

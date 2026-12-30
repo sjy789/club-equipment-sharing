@@ -1,30 +1,40 @@
 <div class="item-grid">
 {% for item in page %}
 <article class="item-card">
-  <a class="item-visual category-{{ item.category.code }}" href="{% url 'item_detail' item.pk %}">
+  <a class="item-visual category-{{ item.category.code }}" href="{% url 'item_detail' item.pk %}{% if day %}?date={{ day|date:'Y-m-d' }}{% endif %}">
     {% if item.cover %}<img class="item-cover" src="{% url 'item_cover' item.pk %}" alt="{{ item.name }}" loading="lazy">
     {% else %}<span>{{ item.category.name }}</span><svg class="item-symbol" aria-hidden="true"><use href="#i-box"/></svg><b>{{ item.code }}</b>{% endif %}
   </a>
   <div class="item-card-body">
     <div class="item-meta">
       {% if item.owner_id %}<span class="personal-mark">个人共享 · {% if item.owner_id == user.pk %}我{% else %}{{ item.provider }}{% endif %}</span>{% else %}<span>社团物品 · {{ item.category.name }}</span>{% endif %}
-      {% if item.status == 'lost' %}<span class="status-pill status-lost">已丢失</span>
+      {% if not mine %}
+        <span class="day-badge {{ item.day_color }}">{{ item.day_label }}</span>
+      {% elif item.status == 'lost' %}<span class="status-pill status-lost">已丢失</span>
       {% elif not item.bookable %}<span class="status-pill">已暂停</span>
       {% elif item.owner_id and not item.upcoming and item.status == 'normal' %}<span class="status-pill">时段已结束</span>
       {% elif item.owner_id and not item.open_windows and item.status == 'normal' %}<span class="status-pill">尚未开放</span>
       {% else %}<span class="status-pill status-{{ item.status }}">{{ item.get_status_display }}</span>{% endif %}
     </div>
-    <h2><a href="{% url 'item_detail' item.pk %}">{{ item.name }}</a></h2>
+    <h2><a href="{% url 'item_detail' item.pk %}{% if day %}?date={{ day|date:'Y-m-d' }}{% endif %}">{{ item.name }}</a></h2>
+    {% if not mine %}
+    {% if item.physical_out %}<strong class="out-label">已借出，尚未归还</strong>{% endif %}
+    {% if item.day_busy %}<p class="busy-times">已占用 · {{ item.day_busy|join:"、" }}</p>{% endif %}
+    {% endif %}
     <p>{{ item.brand }} {{ item.model }} {% if item.condition %} · {{ item.condition|truncatechars:24 }}{% endif %}</p>
-    {% if item.min_trust or item.max_loan_hours %}<div class="tag-list">{% if item.min_trust %}<span>信任分 ≥ {{ item.min_trust }}</span>{% endif %}{% if item.max_loan_hours %}<span>最长 {{ item.max_loan_hours }} 小时</span>{% endif %}</div>{% endif %}
+    {% if item.min_trust or item.max_loan_hours %}<div class="tag-list">{% if item.min_trust %}<span>信用分 ≥ {{ item.min_trust }}</span>{% endif %}{% if item.max_loan_hours %}<span>最长 {{ item.max_loan_hours }} 小时</span>{% endif %}</div>{% endif %}
     {% if item.owner_id and item.bookable %}{% with w=item.upcoming.0 %}
       {% if w %}<p class="period-label">共享时段<br>{{ w.start|date:'m-d H:i' }} 至 {{ w.end|date:'m-d H:i' }}{% if item.upcoming|length > 1 %} 等 {{ item.upcoming|length }} 段{% endif %}</p>
       {% else %}<p>暂无后续共享时段</p>{% endif %}
     {% endwith %}{% endif %}
-    <div class="tag-list">{% for tag in item.tags.all %}<span>{{ tag.name }}</span>{% endfor %}</div>
-    <div class="item-card-bottom"><span>{{ item.location }}</span><a href="{% url 'item_detail' item.pk %}">详情与时间表</a></div>
+    {% if mine %}<div class="tag-list">{% for tag in item.tags.all %}<span>{{ tag.name }}</span>{% endfor %}</div>{% endif %}
+    <div class="item-card-bottom"><span>{{ item.location }}</span><a href="{% url 'item_detail' item.pk %}{% if day %}?date={{ day|date:'Y-m-d' }}{% endif %}">详情与时间表</a></div>
     {% if item.target_available == True %}<p class="availability good-text">目标时段可预约</p>{% elif item.target_available == False %}<p class="availability danger-text">目标时段不可预约，可查看其他方案</p>{% endif %}
-    {% if mine %}{% include 'club/_sharing_actions.html' %}{% else %}{% include 'club/_favorite.html' with catalog=True %}{% endif %}
+    {% if mine %}{% include 'club/_sharing_actions.html' %}{% else %}
+    <div class="catalog-actions">
+      {% if item.can_book %}<a class="primary-button" href="{% url 'booking_new' %}?item={{ item.pk }}&amp;date={{ day|date:'Y-m-d' }}{% if item.target_available %}&amp;start={{ selected_period.0|date:'Y-m-d\TH:i' }}&amp;end={{ selected_period.1|date:'Y-m-d\TH:i' }}{% endif %}">{% if item.day_color == 'full' or item.day_color == 'muted' or item.target_available == False %}选其他时间{% else %}预约{% endif %}</a>{% endif %}
+      {% include 'club/_favorite.html' with catalog=True %}
+    </div>{% endif %}
   </div>
 </article>
 {% empty %}

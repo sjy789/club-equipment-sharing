@@ -16,12 +16,9 @@
 .status-pill + .status-pill { margin:4px 0 0 4px; }
 .handover .warning-box { color:#744906; }
 form[data-trust-entry] [hidden] { display:none; }
-.handover summary,.loan-record summary,.qr-panel summary,.renewal summary,.plan-history summary { color:#196c7b; font-size:14px; cursor:pointer; padding:12px 0; }
-.handover details,.loan-record details,.plan-history details,.qr-panel { margin:10px 0; }
+.handover summary,.loan-record summary,.renewal summary,.plan-history summary { color:#196c7b; font-size:14px; cursor:pointer; padding:12px 0; }
+.handover details,.loan-record details,.plan-history details { margin:10px 0; }
 .handover form,.loan-record form { margin:12px 0; }
-.qr-panel { border-block:1px solid var(--line); }
-.qr-image { width:202px; height:auto; max-width:100%; image-rendering:pixelated; }
-.item-qr { display:grid; grid-template-columns:minmax(120px,38%) 1fr; gap:18px; margin-bottom:10px; align-items:center; overflow-wrap:anywhere; }
 .gallery-strip { display:flex; flex-wrap:wrap; gap:12px; margin:12px 0; }
 .gallery-strip img { width:96px; aspect-ratio:1; display:block; object-fit:cover; border-radius:6px; margin-bottom:5px; }
 .gallery-strip label { font-size:13px; }
@@ -33,14 +30,12 @@ form[data-trust-entry] [hidden] { display:none; }
 .step-no { font:600 13px/1 system-ui,sans-serif; background:#d8f4ee; color:#145e59; display:inline-block; padding:8px; border-radius:6px; margin-right:5px; }
 .sharing-form h2 { margin-top:18px; }
 .sharing-form .set-row .form-field { min-width:0; }
-.plan-history,.handover,.loan-record,.qr-panel,.score-summary,.renewal { overflow-wrap:anywhere; }
+.plan-history,.handover,.loan-record,.score-summary,.renewal { overflow-wrap:anywhere; }
 @media(min-width:900px) {
   .sharing-pair.week-picker { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 95px; gap:12px; }
 }
 @media(max-width:740px) {
   .score-summary,.score-rules { grid-template-columns:minmax(0,1fr); gap:6px; }
   .handover-steps li { font-size:12px; }
-  .item-qr { display:block; }
-  .qr-image { width:185px; }
   .sharing-pair.week-picker { grid-template-columns:minmax(0,1fr); }
 }

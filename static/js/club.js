@@ -48,7 +48,8 @@
       const template = group.querySelector('[data-empty-form]').innerHTML.replaceAll('__prefix__', String(index));
       rows.insertAdjacentHTML('beforeend', template);
       total.value = index + 1;
-      rows.lastElementChild.querySelector('input,select')?.focus();
+      rows.lastElementChild.dispatchEvent(new Event('formset-added', { bubbles: true }));
+      rows.lastElementChild.querySelector('input:not([type=hidden]),select')?.focus();
     });
     rows.addEventListener('click', event => {
       const button = event.target.closest('[data-remove-row]');

@@ -59,7 +59,7 @@ class Command(BaseCommand):
                     "brand": brand, "model": model, "location": f"社团活动室 · {name}储物区", "status": state,
                     "bookable": state != "retired", "approval_mode": "simple" if simple else "full",
                     "inspection_mode": "simple" if simple else "full", "description": "请提前核对附件，使用后清洁整理，按预约时间交接。",
-                    "parameters": "每件实物独立管理；完整检查物品需留存借出与归还照片。"})
+                    "parameters": "每件实物独立管理，借还时请线下核对。"})
                 if created:
                     accessory = [("电池", 2), ("充电器", 1)] if item_code.startswith("CAM") else [("连接线", 1)] if code in {"audio", "music"} else [("收纳袋", 1)]
                     for accessory_name, qty in accessory:
@@ -96,11 +96,9 @@ class Command(BaseCommand):
                     b.track_trust = False
                     b.save(update_fields=["track_trust"])
                     b = s.checkout(admin, b.pk, b.version, checks)
-                    b = s.confirm_receipt(owner, b.pk, b.version)
                 if mode == "completed":
                     for loan in b.loans.all():
                         with patch("club.services.clock", return_value=end - timedelta(minutes=5)):
-                            s.request_return(owner, loan.pk)
                             s.return_item(admin, loan.pk, {"confirmed": True, "state": "normal", "checklist": [{"quantity": a["quantity"], "condition": "good"} for a in loan.snapshot["accessories"]], "photos": [demo_photo(loan.item.code)]})
             b.demo_key = key
             b.save(update_fields=["demo_key"])
@@ -108,7 +106,7 @@ class Command(BaseCommand):
 
         create("已完成的摄影借用", users[1], ["CAM-003"], at(-2, 9), at(-2, 12), "completed")
         create("热门相机申请一", users[0], ["CAM-001"], at(1, 10), at(1, 12))
-        create("热门相机申请二", users[1], ["CAM-001"], at(1, 10), at(1, 12))
+        create("热门相机申请二", users[1], ["CAM-001"], at(1, 12), at(1, 13, 15))
         create("跨日活动拍摄组合", users[0], ["CAM-002", "LEN-001", "TRI-001"], at(2, 18), at(4, 20), "approved")
         create("正在使用的活动音响", users[0], ["AUD-001", "MIC-001"], at(0, 12), at(1, 12), "active")
         create("逾期的篮球", users[2], ["BALL-001"], at(-1, 12), at(0, 10), "overdue")

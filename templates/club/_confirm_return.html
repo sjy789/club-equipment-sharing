@@ -1,0 +1,4 @@
+<form method="post" class="return-direct" action="{% url 'return_item' loan.pk %}" data-confirm="已收到 {{ loan.snapshot.name }}（{{ loan.snapshot.code }}）？确认后将释放预约时段。">
+  {% csrf_token %}<input type="hidden" name="version" value="{{ loan.booking.version }}">
+  <button class="primary-button">确认归还</button>
+</form>

@@ -1,7 +1,7 @@
 {% extends 'workspace/base.html' %}
-{% block title %}信任分 · CLUBSHARE{% endblock %}
+{% block title %}信用分 · CLUBSHARE{% endblock %}
 {% block workspace_content %}
-<div class="page-heading"><div><p class="eyebrow">MY TRUST SCORE</p><h1>我的信任分<span class="accent-text">。</span></h1>
+<div class="page-heading"><div><p class="eyebrow">MY TRUST SCORE</p><h1>我的信用分<span class="accent-text">。</span></h1>
 <p>按借用订单结算。个人物品和社团物品使用同一份记录。</p></div></div>
 <section class="content-panel detail-panel score-summary">
   <div><strong>{{ points }}</strong> / 100
@@ -17,7 +17,7 @@
 <section class="content-panel detail-panel">
   <h2>分数明细</h2>
   <p class="help-text">90 分起正常借用，75–89 分每单最多 3 件，60–74 分每单限 1 件并由人工审批，低于 60 分暂停新预约。仍须遵守社团每单 {{ rules.max_items }} 件的上限。</p>
-  <p class="help-text">以整单最后一件获验收的归还申请时间判断逾期。异常归还暂不奖励。爽约、损坏和丢失经管理员核实后登记，扣分可申诉。</p>
+  <p class="help-text">整单最后一件归还时计分。社团物品以管理员确认归还的时间为准，个人物品以通过验收的归还申请时间为准。异常归还暂不奖励。爽约、损坏和丢失经管理员核实后登记，扣分可申诉。</p>
   {% for entry in page %}
   <article class="plan-history">
     <div class="detail-heading"><h3>{{ entry.reason }}</h3><strong>{{ entry.before }} → {{ entry.score }} 分</strong></div>

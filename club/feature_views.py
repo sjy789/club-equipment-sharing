@@ -1,18 +1,16 @@
 import secrets
 
-import segno
 from django.contrib import messages
-from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db.models import OuterRef, Subquery
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from accounts.models import User
 from . import services as s, trust, views
-from .models import Booking, TrustEntry
+from .models import TrustEntry
 
 
 def positive_id(raw):
@@ -58,7 +56,7 @@ def trust_page(request):
                         booking_id=None if kind == "manual" else positive_id(data.get("booking")))
                 else:
                     raise s.BusinessError("请选择有效操作。")
-            messages.success(request, result or "信任分记录已更新。")
+            messages.success(request, result or "信用分记录已更新。")
         except s.BusinessError as error:
             messages.error(request, str(error))
         return redirect("trust")
@@ -69,7 +67,7 @@ def trust_page(request):
         members = User.objects.filter(membership="approved").exclude(pk=user.pk).annotate(
             points=Subquery(latest)).order_by("display_name", "username")
         pending = TrustEntry.objects.exclude(appeal="").filter(reviewer=None).select_related("member", "booking")
-    return views.output(request, "club/trust.html", "信任分", active_page="trust",
+    return views.output(request, "club/trust.html", "信用分", active_page="trust",
         points=points, rules=s.rule(), members=members,
         pending=pending, nonce=secrets.token_hex(16),
         page=views.paginate(request, user.trust_entries.select_related("booking", "reviewer")))
@@ -100,58 +98,3 @@ def favorite(request, pk):
     if request.POST.get("catalog") == "yes":
         return redirect(reverse("items") + ("?" + request.GET.urlencode() if request.GET else ""))
     return redirect("item_detail", pk=pk)
-
-
-def qr_image(request, path, filename=None):
-    response = HttpResponse(content_type="image/png")
-    qr = segno.make_qr(request.build_absolute_uri(path), error="m")
-    qr.save(response, kind="png", scale=10, border=4)
-    if filename and request.GET.get("download"):
-        response["Content-Disposition"] = f'attachment; filename="{filename}.png"'
-    return response
-
-
-@views.page
-def item_qr(request, pk):
-    get_object_or_404(views.visible_items(request.user, detail=True), pk=pk)
-    return qr_image(request, reverse("item_detail", args=[pk]), f"item-{pk}")
-
-
-SALT = "club.handover.v1"
-
-
-def outstanding(booking, loan_id):
-    if loan_id:
-        return booking.status == "in_use" and booking.loans.filter(
-            pk=loan_id, returned_at=None, return_requested_at__isnull=False).exists()
-    return booking.status == "approved"
-
-
-@views.page
-def handover_qr(request, pk, loan_id):
-    b = get_object_or_404(Booking, pk=pk, owner=request.user)
-    if not outstanding(b, loan_id):
-        raise Http404
-    token = signing.dumps([b.pk, b.version, loan_id], salt=SALT)
-    return qr_image(request, reverse("handover_scan", args=[token]))
-
-
-@views.page
-def handover_scan(request, token):
-    try:
-        pk, version, loan_id = signing.loads(token, salt=SALT, max_age=300)
-    except signing.BadSignature:
-        return HttpResponse("交接码无效或已过期，请借用人刷新预约详情。", status=410)
-    b = get_object_or_404(Booking, pk=pk)
-    if loan_id:
-        s.require_receiver(request.user, b)
-    else:
-        s.require_handler(request.user, b.lender_id)
-    if request.user.pk == b.owner_id:
-        raise PermissionDenied
-    # The inspection form posts back to this same URL. The business transaction
-    # rechecks the signed revision under lock, so only one handover can commit.
-    if (b.version != version or not outstanding(b, loan_id) or
-            (request.method == "POST" and request.POST.get("version") != str(version))):
-        return HttpResponse("交接已办理或记录已变化，请刷新预约详情。", status=410)
-    return views.return_item(request, loan_id) if loan_id else views.checkout(request, pk)

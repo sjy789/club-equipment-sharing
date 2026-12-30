@@ -13,7 +13,7 @@ class Rule(models.Model):
     name = models.CharField(max_length=60, default="青禾社团")
     handling_open = models.PositiveSmallIntegerField(default=8)
     handling_close = models.PositiveSmallIntegerField(default=22)
-    slot_minutes = models.PositiveSmallIntegerField(default=30)
+    slot_minutes = models.PositiveSmallIntegerField(default=15)
     max_days = models.PositiveSmallIntegerField(default=14)
     advance_days = models.PositiveSmallIntegerField(default=60)
     max_items = models.PositiveSmallIntegerField(default=5)

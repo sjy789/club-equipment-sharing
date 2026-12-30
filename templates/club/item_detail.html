@@ -5,9 +5,12 @@
 {% if is_manager and not item.owner_id %}<a class="secondary-button" href="{% url 'item_edit' item.pk %}">编辑物品</a>{% endif %}
 {% include 'club/_favorite.html' %}
 {% if item.owner_id and item.upcoming %}<a class="secondary-button" href="#available-times">查看可借时段</a>{% endif %}
-{% if not eligible %}<a class="secondary-button" href="{% url 'trust' %}">信任分 {{ points }}，需 {{ item.min_trust|default:60 }} 分</a>{% elif item.bookable and item.status == 'normal' %}{% if not item.owner_id or item.open_windows and item.owner.is_active %}<a class="primary-button" href="{% url 'booking_new' %}?item={{ item.pk }}">预约这件物品</a>{% endif %}{% endif %}
+{% if not eligible %}<a class="secondary-button" href="{% url 'trust' %}">信用分 {{ points }}，需 {{ item.min_trust|default:60 }} 分</a>{% elif item.can_book %}{% if not item.owner_id or item.open_windows and item.owner.is_active %}<a class="primary-button" href="{% url 'booking_new' %}?item={{ item.pk }}&amp;date={{ day|date:'Y-m-d' }}">预约这件物品</a>{% endif %}{% endif %}
 {% endif %}</div></div>
 {% if related %}<div class="notice-box">相关预约 {% for order in related %}<a class="table-action" href="{% url 'booking_detail' order.pk %}">{{ order.number }} · {{ order.get_status_display }}</a> {% endfor %}</div>{% endif %}
+<div class="day-overview"><span class="day-badge {{ item.day_color }}">{{ item.day_label }}</span>
+    {{ day|date:"m月d日" }}{% if item.day_busy %} · 已占用 {{ item.day_busy|join:"、" }}{% endif %}
+    {% if physical_out %} · 已借出，尚未归还{% endif %}</div>
 <div class="detail-columns"><section class="content-panel detail-panel"><h2>物品档案</h2>
 {% if item.cover %}<img class="cover-preview" src="{% url 'item_cover' item.pk %}" alt="{{ item.name }}">{% endif %}
 <div class="gallery-strip">{% for pic in item.gallery.all %}<a href="{% url 'gallery' item.pk pic.pk %}" target="_blank" rel="noopener"><img src="{% url 'gallery' item.pk pic.pk %}" alt="{{ item.name }} 细节 {{ forloop.counter }}" loading="lazy"></a>{% endfor %}</div>
@@ -15,11 +18,8 @@
 {% if item.owner_id %}
 {% if item.condition %}<div><dt>成色与瑕疵</dt><dd>{{ item.condition }}</dd></div>{% endif %}
 {% if item.reference_value != None %}<div><dt>参考价值</dt><dd>¥ {{ item.reference_value }}</dd></div>{% endif %}
-<div><dt>借用条件</dt><dd>信任分 ≥ {{ item.min_trust|default:60 }}{% if item.max_loan_hours %} · 最长 {{ item.max_loan_hours }} 小时{% endif %}</dd></div>
-{% if item.precautions %}<div><dt>注意事项</dt><dd>{{ item.precautions }}</dd></div>{% endif %}{% endif %}<div><dt>物品归属</dt><dd>{% if item.owner_id %}个人共享 · {{ item.provider }}{% else %}社团物品{% endif %}</dd></div><div><dt>运行状态</dt><dd><span class="status-pill status-{{ item.status }}">{{ item.get_status_display }}</span></dd></div><div><dt>实物状态</dt><dd>{% if item.status == 'lost' %}已丢失，找回并检查后方可借用{% elif physical_out %}已借出，尚未实际归还{% else %}当前未借出{% endif %}</dd></div><div><dt>预约设置</dt><dd>{{ item.bookable|yesno:'允许预约,暂停预约' }}</dd></div><div><dt>{% if item.owner_id %}交接地点{% else %}存放位置{% endif %}</dt><dd>{{ item.location }}</dd></div><div><dt>审批方式</dt><dd>{% if item.owner_id %}物主审批并办理借还{% else %}{{ item.get_approval_mode_display }}{% endif %}</dd></div><div><dt>借还检查</dt><dd>{{ item.get_inspection_mode_display }}</dd></div></dl><details class="qr-panel" open><summary>物品二维码</summary>
-<div class="item-qr"><img class="qr-image" src="{% url 'item_qr' item.pk %}" alt="{{ item.code }} 物品二维码">
-<div><strong>{{ item.code }}</strong><p class="help-text">扫码查看物品和相关预约。打印前，请确认手机能访问当前站点。</p>
-<a class="table-action" href="{% url 'item_qr' item.pk %}?download=1" download>下载二维码 PNG</a></div></div></details>
+<div><dt>借用条件</dt><dd>信用分 ≥ {{ item.min_trust|default:60 }}{% if item.max_loan_hours %} · 最长 {{ item.max_loan_hours }} 小时{% endif %}</dd></div>
+{% if item.precautions %}<div><dt>注意事项</dt><dd>{{ item.precautions }}</dd></div>{% endif %}{% endif %}<div><dt>物品归属</dt><dd>{% if item.owner_id %}个人共享 · {{ item.provider }}{% else %}社团物品{% endif %}</dd></div><div><dt>运行状态</dt><dd><span class="status-pill status-{{ item.status }}">{{ item.get_status_display }}</span></dd></div><div><dt>实物状态</dt><dd>{% if item.status == 'lost' %}已丢失，找回并检查后方可借用{% elif physical_out %}已借出，尚未实际归还{% else %}当前未借出{% endif %}</dd></div><div><dt>预约设置</dt><dd>{{ item.bookable|yesno:'允许预约,暂停预约' }}</dd></div><div><dt>{% if item.owner_id %}交接地点{% else %}存放位置{% endif %}</dt><dd>{{ item.location }}</dd></div><div><dt>审批方式</dt><dd>{% if item.owner_id %}物主审批并办理借还{% else %}{{ item.get_approval_mode_display }}{% endif %}</dd></div>{% if item.owner_id %}<div><dt>借还检查</dt><dd>{{ item.get_inspection_mode_display }}</dd></div>{% endif %}</dl>
 <h3>主要参数</h3><p class="prose">{{ item.parameters|default:'暂无补充参数'|linebreaksbr }}</p><div class="tag-list">{% for tag in item.tags.all %}<span>{{ tag.name }}</span>{% endfor %}</div><h3>使用说明</h3><p class="prose">{{ item.description|default:'请爱惜物品，按时归还。'|linebreaksbr }}</p><h3>标准附件</h3><ul class="plain-list">{% for a in item.accessories.all %}<li>{{ a.name }} × {{ a.quantity }}</li>{% empty %}<li>无独立附件</li>{% endfor %}</ul><h3>可替代物品</h3><div class="tag-list">{% for i in substitutes %}<a href="{% url 'item_detail' i.pk %}">{{ i.code }} {{ i.name }}</a>{% empty %}<span>未设置替代关系</span>{% endfor %}</div></section><section class="content-panel detail-panel">{% if item.owner_id %}
 <h2 id="available-times">物主公布的共享时段</h2>
 {% if not item.bookable or not item.owner.is_active %}<p class="help-text">已暂停新预约。</p>{% endif %}
@@ -31,5 +31,5 @@
   <a href="{% url 'booking_new' %}?item={{ item.pk }}&amp;slot={{ w.pk }}">按此时段预约</a>{% endif %}</div>
 {% empty %}<p class="empty-copy">暂无后续共享时段。</p>{% endfor %}</div>
 {% endif %}
-<h2>未来七天占用时间表</h2><p class="help-text">只展示正式占用时段，不公开其他成员的私人申请。相邻时段可以衔接；最终可用性以审批为准。</p><form class="inline-form" method="get"><label>起始日期<input type="date" name="date" value="{{ day|date:'Y-m-d' }}"></label><button class="secondary-button">查看</button></form><div class="calendar-list">{% for slot in occupied %}<div><span class="calendar-status">已预约</span><strong>{{ slot.start|date:'m月d日 H:i' }}<br>{{ slot.end|date:'m月d日 H:i' }}</strong></div>{% empty %}<div class="empty-state"><svg class="icon"><use href="#i-clock"/></svg><p>这七天尚无正式预约。</p></div>{% endfor %}</div></section></div>
+<h2>七天预约情况</h2><p class="help-text">含待审核和已批准时段，可在上一段结束时开始借用。</p><form class="inline-form" method="get"><label>起始日期<input type="date" name="date" value="{{ day|date:'Y-m-d' }}"></label><button class="secondary-button">查看</button></form><div class="calendar-list">{% for start,end in occupied %}<div><span class="calendar-status">已预约</span><strong>{{ start|date:'m月d日 H:i' }}<br>{{ end|date:'m月d日 H:i' }}</strong></div>{% empty %}<div class="empty-state"><svg class="icon"><use href="#i-clock"/></svg><p>这七天尚无预约。</p></div>{% endfor %}</div></section></div>
 {% endblock %}

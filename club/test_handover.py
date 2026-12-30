@@ -1,23 +1,14 @@
 import io
 from datetime import timedelta
-from unittest import skipUnless
-from unittest.mock import patch
-from urllib.parse import urlsplit
 
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.test import TestCase
-from PIL import Image
 
 from . import services as s, trust
 from .jobs import schedule
 from .models import Booking, Item, Loan, Occupancy, TrustEntry
 from .tests import FixtureMixin, image_file
-
-try:
-    import zxingcpp
-except ImportError:
-    zxingcpp = None
 
 
 class HandoverTests(FixtureMixin, TestCase):
@@ -29,8 +20,14 @@ class HandoverTests(FixtureMixin, TestCase):
         with s.business_transaction():
             trust.manage(self.admin, self.member, "manual", "调整测试", delta=delta, token=key)
 
+    def personal_ball(self):
+        self.ball.owner = self.admin
+        self.ball.save()
+        self.ball.sharing_windows.create(start=self.start, end=self.end)
+        return self.approved(items=[self.ball])
+
     def test_two_parties_and_return_rejection(self):
-        b = self.approved(items=[self.ball])
+        b = self.personal_ball()
         self.now = self.start
         b = s.checkout(self.admin, b.pk, b.version, {str(self.ball.pk): {"confirmed": True}})
         loan = b.loans.get()
@@ -66,7 +63,7 @@ class HandoverTests(FixtureMixin, TestCase):
         self.assertFalse(Occupancy.objects.filter(active=True).exists())
 
     def test_failed_handover_does_not_release_items_until_both_agree(self):
-        b = self.approved(items=[self.ball])
+        b = self.personal_ball()
         self.now = self.start
         b = s.checkout(self.admin, b.pk, b.version, {str(self.ball.pk): {"confirmed": True}})
         with self.assertRaises(s.BusinessError):
@@ -88,11 +85,11 @@ class HandoverTests(FixtureMixin, TestCase):
         self.adjust(-16)
         b = self.checkout(self.approved(items=[self.item, self.second]))
         first, second = list(b.loans.all())
-        s.request_return(self.member, first.pk)
         s.return_item(self.admin, first.pk, self.payload(first.snapshot))
         self.assertFalse(b.trust_entries.exists())
         self.now = self.end
-        s.request_return(self.member, second.pk)
+        # An already filed return from before the upgrade retains its timestamp.
+        Loan.objects.filter(pk=second.pk).update(return_requested_at=self.now)
         self.now += timedelta(days=2)
         self.assertFalse(b.is_overdue)
         self.assertFalse(Loan.objects.get(pk=second.pk).is_overdue)
@@ -104,7 +101,6 @@ class HandoverTests(FixtureMixin, TestCase):
         b = self.checkout(self.approved())
         loan = b.loans.get()
         self.now = self.end + timedelta(days=1, minutes=1)
-        s.request_return(self.member, loan.pk)
         s.return_item(self.admin, loan.pk, {**self.payload(loan.snapshot), "state": "damaged"})
         self.assertEqual(trust.score(self.member.pk), 90)
         with s.business_transaction():
@@ -166,7 +162,6 @@ class HandoverTests(FixtureMixin, TestCase):
         Booking.objects.filter(pk=b.pk).update(track_trust=False)
         self.now = self.end + timedelta(minutes=30)
         loan = b.loans.get()
-        s.request_return(self.member, loan.pk)
         s.return_item(self.admin, loan.pk, self.payload(loan.snapshot))
         self.assertFalse(TrustEntry.objects.exists())
 
@@ -205,7 +200,6 @@ class HandoverTests(FixtureMixin, TestCase):
         self.assertEqual(self.client.get("/items/?source=favorites").context["page"].paginator.count, 0)
         self.client.force_login(self.admin)
         self.assertEqual(self.client.get(path).status_code, 404)
-        self.assertEqual(self.client.get(f"/items/{item.pk}/qr.png").status_code, 404)
         self.now += timedelta(weeks=4)
         self.client.force_login(self.member)
         self.client.post(f"/sharing/{item.pk}/toggle/", {"action": "renew", "version": item.version})
@@ -222,52 +216,14 @@ class HandoverTests(FixtureMixin, TestCase):
         self.assertContains(self.client.post("/sharing/new/", data), "共享时段不能重叠")
         self.assertFalse(self.member.shared_items.exists())
 
-    def decode(self, response):
-        self.assertEqual(response["Content-Type"], "image/png")
-        decoded = zxingcpp.read_barcode(Image.open(io.BytesIO(response.content)).convert("L"))
-        self.assertIsNotNone(decoded)
-        self.assertEqual(urlsplit(decoded.text).netloc, "testserver")
-        return urlsplit(decoded.text).path
-
-    @skipUnless(zxingcpp, "Install requirements-dev.txt for QR decoding")
-    def test_decode_item_and_login_resume(self):
+    def test_login_resumes_item_detail(self):
         path = f"/items/{self.item.pk}/"
-        response = self.client.get(path + "qr.png?download=1")
-        self.assertIn("attachment", response["Content-Disposition"])
-        self.assertEqual(self.decode(response), path)
         self.client.logout()
         self.member.set_password("test-only-password")
         self.member.save()
         self.client.get(path, follow=True)
         login = self.client.post("/auth/login/", {"username": self.member.username, "password": "test-only-password"})
         self.assertEqual(login.url, path)
-
-    @skipUnless(zxingcpp, "Install requirements-dev.txt for QR decoding")
-    def test_decode_dynamic_codes_authorization_expiry_and_consumption(self):
-        b = self.approved(items=[self.ball])
-        self.now = self.start
-        self.client.force_login(self.member)
-        path = self.decode(self.client.get(f"/bookings/{b.pk}/code/0.png"))
-        self.assertEqual(self.client.get(path).status_code, 403)
-        self.client.force_login(self.admin)
-        self.assertEqual(self.client.get(path).status_code, 200)
-        with patch("django.core.signing.time.time", return_value=4102444800):
-            self.assertEqual(self.client.get(path).status_code, 410)
-        self.assertFalse(b.loans.exists())
-        self.client.post(path, {"version": b.version, f"confirmed_{self.ball.pk}": "on"})
-        self.assertEqual(self.client.get(path).status_code, 410)
-        b.refresh_from_db()
-        s.confirm_receipt(self.member, b.pk, b.version)
-        loan = b.loans.get()
-        s.request_return(self.member, loan.pk)
-        b.refresh_from_db()
-        self.client.force_login(self.member)
-        path = self.decode(self.client.get(f"/bookings/{b.pk}/code/{loan.pk}.png"))
-        self.client.force_login(self.admin)
-        self.client.post(path, {"version": b.version, f"confirmed_{self.ball.pk}": "on"})
-        self.assertEqual(self.client.get(path).status_code, 410)
-        b.refresh_from_db()
-        self.assertEqual(b.status, "completed")
 
     def test_seed_data_can_be_created_twice_without_points(self):
         for _ in range(2):
